@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>④ リアルタイム認識｜スマホのセンサで行動認識</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar compact">
+  <a class="home" href="index.html">← 一覧</a>
+  <h1><span class="step">4</span>リアルタイム認識</h1>
+  <div class="status" id="status">準備中…</div>
+</header>
+
+<main class="mwrap">
+  <div class="sim-note" id="simNote" hidden>
+    <b>にせのセンサで動いています（?sim）。</b>下の「にせのセンサの動作」で、合成する動作を選べます（答え合わせ中は指示どおりに自動で動きます）。
+  </div>
+
+  <section class="card">
+    <h2>1. モデル（model.json）</h2>
+    <div class="dropzone" id="drop">
+      <div id="dropText">ノートブックで書き出した <b>model.json</b> を選んでください</div>
+      <button class="primary" id="btnModel" style="margin-top:8px">model.json を選ぶ</button>
+      <input type="file" id="modelInput" accept=".json,application/json" hidden>
+    </div>
+    <div id="modelInfo" hidden>
+      <dl class="kv" id="modelKv" style="margin-top:10px"></dl>
+      <div class="check" id="checkNames"></div>
+      <div class="check" id="checkSelf"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="big-label" id="bigLabel"><span class="emo" id="bigEmo">📱</span><span class="txt"><span class="name" id="bigName">-</span><small id="bigSub">model.json を読み込んでから開始します</small></span></div>
+    <div class="row" style="margin-top:10px">
+      <button class="primary big" id="btnStart" style="flex:1" disabled>▶ 認識を開始</button>
+      <button class="big" id="btnPocket" disabled title="画面を暗くして、ポケットに入れて使う">🌙 ポケット</button>
+    </div>
+    <canvas class="hist" id="hist"></canvas>
+    <div class="hist-axis"><span>60秒前</span><span>これまでの認識（色 = 動作、灰色 = ？）</span><span>いま</span></div>
+    <h2 style="margin-top:12px" id="probTitle">各クラスの確率</h2>
+    <div class="probs" id="probs"><span class="hint">モデルを読み込むと表示されます</span></div>
+    <p class="hint" id="hud"></p>
+  </section>
+
+  <section class="card" id="simCard" hidden>
+    <h2>にせのセンサの動作</h2>
+    <div class="choices" id="simChoices"></div>
+  </section>
+
+  <section class="card">
+    <h2>2. 設定</h2>
+    <div class="range-row"><span>平滑化</span><input type="range" id="smooth" min="0" max="3" step="0.1" value="1"><output id="smoothOut">1.0秒</output></div>
+    <div class="range-row"><span>しきい値</span><input type="range" id="thresh" min="0" max="0.95" step="0.05" value="0.5"><output id="threshOut">0.50</output></div>
+    <label class="field wide" style="margin-top:6px"><span>読み上げ</span>
+      <select id="speak"><option value="1">動作が変わったら声で知らせる</option><option value="0">読み上げない</option></select></label>
+    <p class="hint"><b>平滑化</b>：直近何秒分の予測を平均するか（長いほど安定するが、反応は遅くなる）。認識は0.1秒ごとに、直近 <b id="winText">1</b> 秒の窓で行います。<br>
+      <b>しきい値</b>：いちばん高い確率がこれより低いときは「？」と表示する。<br>
+      <b>ポケット</b>：画面を暗くして、ポケットの中で触れても止まらないようにします。読み上げをオンにしておくと、ポケットの中でも結果が分かります。</p>
+  </section>
+
+  <section class="card">
+    <h2>3. 答え合わせ（音声ガイド）</h2>
+    <p class="hint" style="margin-top:0">音声の指示どおりに動いて、そのあいだの認識がどれくらい正しいかを測ります。
+      ノートブックの「テストの正解率」と比べてみましょう（各動作の最初の2秒は、窓がまだ前の動作を含むので数えません）。</p>
+    <div class="opts" style="margin-top:6px">
+      <label>1つの動作 <input type="number" id="testSec" min="10" max="120" step="5" value="20"> 秒</label>
+      <label>準備 <input type="number" id="testPrep" min="3" max="60" step="1" value="10"> 秒</label>
+    </div>
+    <button class="big" id="btnTest" style="margin-top:10px;width:100%" disabled>🎯 答え合わせを始める</button>
+    <div id="testResult" hidden style="margin-top:10px"></div>
+  </section>
+
+  <section class="card">
+    <h2>センサ</h2>
+    <canvas class="live-chart" id="chartAcc"></canvas>
+    <div class="legend"><span><i style="background:#d62728"></i>ax</span><span><i style="background:#2ca02c"></i>ay</span><span><i style="background:#1f77b4"></i>az</span><span>加速度 [m/s²]・直近5秒</span></div>
+    <p class="hint" id="sensorInfo">-</p>
+  </section>
+</main>
+
+<!-- ポケットモード・答え合わせ中の画面 -->
+<div class="overlay" id="overlay" hidden>
+  <div class="ov-top"><span class="badge-rec" id="ovBadge" style="background:#2453c7">● 認識中</span><span id="ovClock"></span></div>
+  <div class="ov-main">
+    <div class="ov-next" id="ovTask"></div>
+    <div class="ov-emoji" id="ovEmoji">…</div>
+    <div class="ov-now" id="ovNow">-</div>
+    <div class="ov-sub" id="ovSub"></div>
+  </div>
+  <div class="ov-main">
+    <div class="ov-bar"><i id="ovBar"></i></div>
+    <div class="ov-stats" id="ovStats"></div>
+    <button class="hold" id="btnHold"><span class="hold-progress"></span><span>長押しで</span><span id="holdText">もどる</span><small>（1.5秒）</small></button>
+  </div>
+</div>
+
+<script src="js/phonelab-core.js"></script>
+<script src="js/phonelab-ui.js"></script>
+<script>
+(() => {
+  "use strict";
+  const UI = window.PhoneLabUI;
+  const PL = window.PhoneLab;
+  const $ = (id) => document.getElementById(id);
+  const esc = UI.esc;
+  const NONE = UI.NONE_ID;
+  const MODEL_KEY = "phonelab.model.v1";
+
+  const st = {
+    sensor: UI.createSensor(),
+    labels: UI.loadLabels(),
+    runner: null, cfg: null, pre: null, order: [], every: 5, emitted: 0,
+    preds: [],          // [{t, proba}]（平滑化用。直近数秒）
+    history: [],        // [{t, label|null}]（直近60秒の表示用）
+    shown: null,        // いま表示している結果 {k, p, label}
+    stable: { label: null, since: 0, spoken: null },
+    running: false, inferMs: 0,
+    test: null,         // 答え合わせ
+    overlay: null,      // "pocket" | "test" | null
+    chart: null,
+  };
+
+  function setStatus(text, kind) {
+    $("status").textContent = text;
+    $("status").className = "status" + (kind ? " " + kind : "");
+  }
+  const nameOf = (id) => (id === NONE ? "なし（その他）" : UI.labelName(id, st.labels));
+
+  // ======================= モデル =======================
+  function loadModelText(text, source) {
+    let json;
+    try { json = JSON.parse(text); } catch (e) { throw new Error("JSON として読めませんでした。ノートブックで書き出した model.json を選んでください。"); }
+    const runner = new PL.ModelRunner(json);
+    const names = runner.checkFeatureNames();
+    const self = runner.selfTest();
+    st.runner = runner;
+    st.cfg = runner.config;
+    st.pre = new PL.StreamPreprocessor(st.cfg);
+    st.every = Math.max(1, Math.round(st.cfg.fs / 10));
+    st.order = UI.sortLabelIds(runner.classes, st.labels);
+    resetPredictions();
+    $("winText").textContent = String(st.cfg.win_sec);
+    const info = json.info || {};
+    const f = st.cfg.filter || {};
+    const filt = f.type === "butter" ? `バターワース ${f.cutoff_hz}Hz（${f.order}次）` : f.type === "moving_average" ? `移動平均（${f.width}）` : "なし";
+    const kv = [
+      ["モデル", info.model_name || runner.type],
+      ["クラス", st.order.map(nameOf).join("、")],
+      ["特徴量", `${runner.featureNames.length}個（${st.cfg.groups.join(", ")} × ${st.cfg.stats.join(", ")}）`],
+      ["前処理", `${st.cfg.fs}Hz・窓 ${st.cfg.win_sec}秒・フィルタ ${filt}`],
+    ];
+    if (info.test_accuracy !== undefined) kv.push(["テストの成績", `正解率 ${(info.test_accuracy * 100).toFixed(1)}%・マクロF1 ${Number(info.test_macro_f1).toFixed(3)}`]);
+    if (info.n_windows) kv.push(["学習データ", `${info.n_windows} 窓${info.subjects ? "・" + info.subjects.join(", ") : ""}`]);
+    if (info.placements) kv.push(["スマホの場所", info.placements.map(UI.placementName).join("、")]);
+    if (json.created) kv.push(["作成", json.created.replace("T", " ")]);
+    $("modelKv").innerHTML = kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+    $("checkNames").textContent = (names.ok ? "✓ " : "✗ ") + names.message;
+    $("checkNames").className = "check " + (names.ok ? "ok" : "ng");
+    $("checkSelf").textContent = (self.ok ? "✓ " : "✗ ") + self.message;
+    $("checkSelf").className = "check " + (self.ok ? "ok" : "ng");
+    $("modelInfo").hidden = false;
+    $("dropText").innerHTML = source === "storage" ? "前回のモデルを使っています（別の model.json も選べます）" :
+      source === "url" ? "先生が用意したモデルを使っています（別の model.json も選べます）" : "別の model.json も選べます";
+    $("probTitle").textContent = runner.type === "svc" ? "各クラスのスコア（SVM）" : "各クラスの確率";
+    buildProbs();
+    if (!names.ok) {
+      st.runner = null;
+      setStatus("このモデルは使えません：特徴量が合いません（ノートブックで特徴量の計算を変えた場合は、js/phonelab-core.js も同じように変える必要があります）", "err");
+      updateButtons();
+      return;
+    }
+    if (source === "file") {
+      try { localStorage.setItem(MODEL_KEY, text); } catch (e) { /* 大きすぎて保存できないときは保存しない */ }
+    }
+    updateButtons();
+    setStatus(`モデルを読み込みました：${info.model_name || runner.type}`, "ok");
+  }
+
+  async function loadModelFile(file) {
+    try { loadModelText(await file.text(), "file"); }
+    catch (e) { console.error(e); setStatus(e.message, "err"); }
+  }
+  $("btnModel").addEventListener("click", () => { $("modelInput").value = ""; $("modelInput").click(); });
+  $("modelInput").addEventListener("change", (e) => e.target.files[0] && loadModelFile(e.target.files[0]));
+  document.body.addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
+  document.body.addEventListener("dragleave", (e) => { if (e.target === document.body) $("drop").classList.remove("over"); });
+  document.body.addEventListener("drop", (e) => {
+    e.preventDefault();
+    $("drop").classList.remove("over");
+    const f = Array.from(e.dataTransfer.files).find((x) => /\.json$/i.test(x.name));
+    if (f) loadModelFile(f); else setStatus("model.json（.json のファイル）をドロップしてください", "err");
+  });
+
+  function buildProbs() {
+    const box = $("probs");
+    box.innerHTML = "";
+    for (const c of st.order) {
+      const k = st.runner.classes.indexOf(c);
+      const color = c === NONE ? "#9AA0A6" : UI.labelColor(c);
+      const div = document.createElement("div");
+      div.className = "prob";
+      div.dataset.k = k;
+      div.innerHTML = `<span class="p-name" style="color:${color}">${esc(UI.labelEmoji(c, st.labels))} ${esc(nameOf(c))}</span><span class="p-val">-</span>` +
+        `<div class="bar"><i style="background:${color}"></i></div>`;
+      box.appendChild(div);
+    }
+  }
+
+  function updateButtons() {
+    const ok = !!st.runner;
+    $("btnStart").disabled = !ok;
+    $("btnPocket").disabled = !ok || !st.running;
+    $("btnTest").disabled = !ok || !!st.test;
+    $("btnStart").textContent = st.running ? "■ 認識を止める" : "▶ 認識を開始";
+    $("btnStart").className = st.running ? "big" : "primary big";
+  }
+
+  // ======================= 設定 =======================
+  function loadSettings() {
+    try {
+      const s = JSON.parse(localStorage.getItem("phonelab.recognize") || "{}");
+      if (s.smooth !== undefined) $("smooth").value = s.smooth;
+      if (s.thresh !== undefined) $("thresh").value = s.thresh;
+      if (s.speak !== undefined) $("speak").value = s.speak;
+    } catch (e) { /* 無視 */ }
+  }
+  function saveSettings() {
+    try { localStorage.setItem("phonelab.recognize", JSON.stringify({ smooth: $("smooth").value, thresh: $("thresh").value, speak: $("speak").value })); } catch (e) { /* 無視 */ }
+  }
+  function showSettings() {
+    $("smoothOut").textContent = `${Number($("smooth").value).toFixed(1)}秒`;
+    $("threshOut").textContent = Number($("thresh").value).toFixed(2);
+  }
+  for (const id of ["smooth", "thresh", "speak"]) $(id).addEventListener("input", () => { showSettings(); saveSettings(); });
+  $("speak").addEventListener("change", saveSettings);
+
+  // ======================= センサと認識 =======================
+  function resetPredictions() {
+    st.preds = [];
+    st.shown = null;
+    st.emitted = 0;
+    st.stable = { label: null, since: 0, spoken: null };
+    if (st.pre) st.pre.reset();
+  }
+
+  async function startRecognition() {
+    if (!st.runner) return false;
+    const problem = UI.sensorProblem();
+    if (problem) { setStatus(problem, "err"); return false; }
+    UI.Sound.unlock();
+    if (!st.sensor.running) {
+      const r = await st.sensor.requestPermission();
+      if (r !== "granted") {
+        setStatus("センサの使用が許可されませんでした。ページを再読み込みして、もう一度ためしてください。", "err");
+        return false;
+      }
+      st.sensor.onSample = onSample;
+      st.sensor.start();
+      setTimeout(() => {
+        if (st.running && st.sensor.stats.count === 0) setStatus("センサの値が届きません（パソコンにはセンサがありません。スマホで開いてください）", "err");
+      }, 1500);
+    }
+    resetPredictions();
+    st.running = true;
+    await UI.WakeLock.on();
+    updateButtons();
+    setStatus("認識中", "ok");
+    return true;
+  }
+  function stopRecognition() {
+    st.running = false;
+    st.sensor.stop();
+    UI.WakeLock.off();
+    resetPredictions();
+    show();
+    updateButtons();
+    setStatus("止めました");
+  }
+  $("btnStart").addEventListener("click", () => { if (st.running) stopRecognition(); else startRecognition(); });
+
+  function onSample(t, v) {
+    st.chart.push(t, v.slice(0, 3));
+    if (!st.running || !st.pre) return;
+    const ok = v.every(Number.isFinite);
+    const emitted = st.pre.push(t, ok ? v : null);
+    for (const e of emitted) {
+      if (e.v === null) { st.preds = []; continue; }        // すき間があったら、平滑化をやり直す
+      if (++st.emitted % st.every !== 0) continue;           // 0.1秒ごとに予測する
+      const win = st.pre.window();
+      if (!win) continue;
+      const t0 = performance.now();
+      const x = PL.extractFeatures(win, st.cfg);
+      const res = st.runner.predict(x);
+      st.inferMs = performance.now() - t0;
+      st.preds.push({ t: e.t, proba: Array.from(res.proba) });
+      const keep = Number($("smooth").value) * 1000;
+      while (st.preds.length > 1 && st.preds[0].t < e.t - keep) st.preds.shift();
+      decide(e.t);
+    }
+  }
+
+  // 平滑化した確率から、表示するラベルを決める
+  function decide(t) {
+    const K = st.runner.classes.length;
+    const p = new Array(K).fill(0);
+    for (const q of st.preds) for (let k = 0; k < K; k++) p[k] += q.proba[k] / st.preds.length;
+    let k = 0;
+    for (let i = 1; i < K; i++) if (p[i] > p[k]) k = i;
+    const label = p[k] >= Number($("thresh").value) ? st.runner.classes[k] : null;
+    st.shown = { k: k, p: p, label: label, top: st.runner.classes[k] };
+    st.history.push({ t: performance.now(), label: label });
+    while (st.history.length && st.history[0].t < performance.now() - 60000) st.history.shift();
+    // 読み上げ：同じ結果が1秒続いたら
+    const s = st.stable;
+    if (label !== s.label) { s.label = label; s.since = t; }
+    else if (label && t - s.since >= 1000 && s.spoken !== label) {
+      s.spoken = label;
+      if ($("speak").value === "1" && !st.test) UI.Sound.say(UI.labelNow(label, st.labels));
+    }
+    if (st.test) scoreTest(t);
+  }
+
+  // ======================= 表示 =======================
+  function show() {
+    const big = $("bigLabel");
+    const r = st.shown;
+    let emo = "📱", name = "-", sub = "", color = "#5d6470";
+    if (!st.runner) sub = "model.json を読み込んでから開始します";
+    else if (!st.running) sub = "「認識を開始」を押してください";
+    else if (!st.sensor.stats.count) sub = "センサの値を待っています…";
+    else if (!r) sub = `データをためています（${st.cfg.win_sec}秒）`;
+    else if (!r.label) {
+      emo = "❓"; name = "？";
+      sub = `自信がありません（${nameOf(r.top)}：${(r.p[r.k] * 100).toFixed(0)}%）`;
+    } else {
+      emo = UI.labelEmoji(r.label, st.labels);
+      name = nameOf(r.label);
+      sub = `${(r.p[r.k] * 100).toFixed(0)}%${st.runner.type === "svc" ? "（スコア）" : ""}`;
+      color = r.label === NONE ? "#7d8590" : UI.labelColor(r.label);
+    }
+    $("bigEmo").textContent = emo;
+    $("bigName").textContent = name;
+    $("bigSub").textContent = sub;
+    big.style.backgroundColor = color;
+    if (st.runner) {
+      for (const div of $("probs").children) {
+        const k = Number(div.dataset.k);
+        const v = r ? r.p[k] : 0;
+        div.querySelector(".p-val").textContent = r ? `${(v * 100).toFixed(0)}%` : "-";
+        div.querySelector(".bar > i").style.width = `${(v * 100).toFixed(1)}%`;
+        div.classList.toggle("top", !!r && k === r.k);
+      }
+    }
+    // オーバーレイ（ポケット・答え合わせ）
+    if (st.overlay) {
+      $("ovEmoji").textContent = emo;
+      $("ovNow").textContent = name;
+      $("ovNow").style.background = color;
+      if (!st.test) $("ovSub").textContent = sub;
+    }
+    const s = st.sensor;
+    $("hud").textContent = st.running ? `センサ ${s.rate().toFixed(0)} Hz ・ 予測 ${st.inferMs.toFixed(2)} ms ・ ${st.preds.length}個の予測を平均` : "";
+    $("sensorInfo").textContent = s.running ? `${s.rate().toFixed(0)} Hz ・ 角速度 ${s.hasGyro() ? "あり" : "なし"} ・ ${UI.deviceName()}` +
+      (s.isSim ? "（にせのセンサ）" : `（加速度の符号 ${s.sign > 0 ? "そのまま" : "反転"}）`) : "認識を開始すると表示されます";
+    drawHistory();
+    if (s.running) st.chart.draw();
+  }
+
+  function drawHistory() {
+    const c = $("hist"), g = c.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    const W = c.clientWidth, H = c.clientHeight;
+    if (c.width !== Math.round(W * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const now = performance.now();
+    const h = st.history;
+    for (let i = 0; i < h.length; i++) {
+      const t1 = i + 1 < h.length ? h[i + 1].t : now;
+      const x0 = W - ((now - h[i].t) / 60000) * W, x1 = W - ((now - t1) / 60000) * W;
+      g.fillStyle = h[i].label ? UI.labelColor(h[i].label) : "#c9ced6";
+      g.fillRect(x0, 0, Math.max(1, x1 - x0 + 0.5), H);
+    }
+  }
+
+  // ======================= ポケットモード =======================
+  function openOverlay(kind) {
+    st.overlay = kind;
+    $("overlay").hidden = false;
+    $("ovBadge").textContent = kind === "test" ? "● 答え合わせ中" : "● 認識中";
+    $("ovBadge").style.background = kind === "test" ? "#e0322b" : "#2453c7";
+    $("holdText").textContent = kind === "test" ? "やめる" : "もどる";
+    $("ovTask").textContent = "";
+    $("ovBar").style.width = "0%";
+    $("ovStats").textContent = kind === "pocket" ? "ポケットに入れてOK。読み上げをオンにすると、結果を声で知らせます。" : "";
+    $("ovClock").textContent = "";
+  }
+  function closeOverlay() {
+    st.overlay = null;
+    $("overlay").hidden = true;
+  }
+  $("btnPocket").addEventListener("click", () => { if (st.running) { UI.Sound.unlock(); openOverlay("pocket"); } });
+  UI.holdButton($("btnHold"), 1500, () => {
+    if (st.test) finishTest(true);
+    closeOverlay();
+  });
+
+  // ======================= 答え合わせ =======================
+  $("btnTest").addEventListener("click", async () => {
+    if (!st.runner) return;
+    UI.Sound.unlock();
+    UI.Sound.speech = true;
+    if (!st.running && !(await startRecognition())) return;
+    const sec = Math.min(120, Math.max(10, Number($("testSec").value) || 20));
+    const prep = Math.min(60, Math.max(3, Number($("testPrep").value) || 10));
+    const classes = st.order.filter((c) => c !== NONE);
+    const protocol = new UI.Protocol(classes.map((c) => ({ label: c, sec: sec })), { prep: prep, gap: 5, end: 2, rounds: 1 });
+    const K = st.runner.classes.length;
+    st.test = { protocol: protocol, guide: new UI.Guide(protocol, st.labels), t0: performance.now(), classes: classes,
+                cm: classes.map(() => new Array(K).fill(0)), n: 0, correct: 0 };
+    $("testResult").hidden = true;
+    updateButtons();
+    openOverlay("test");
+    st.test.timer = setInterval(testTick, 100);
+    testTick();
+  });
+
+  function testTick() {
+    const T = st.test;
+    if (!T) return;
+    const sec = (performance.now() - T.t0) / 1000;
+    const p = T.guide.update(sec);
+    if (st.sensor.isSim) {
+      let a = p.label;
+      if (p.kind === "prep" || p.kind === "gap") a = sec > p.end - 1.5 ? p.next : NONE;
+      if (p.kind === "end") a = NONE;
+      st.sensor.activity = a;
+      markSim(a);
+    }
+    $("ovClock").textContent = `${UI.fmtClock(sec)} / ${UI.fmtClock(T.protocol.total)}`;
+    $("ovBar").style.width = `${Math.min(100, (100 * sec) / T.protocol.total).toFixed(1)}%`;
+    if (p.kind === "act") {
+      $("ovTask").textContent = `指示：${UI.labelEmoji(p.label, st.labels)} ${nameOf(p.label)}（あと ${Math.ceil(p.end - sec)} 秒）`;
+    } else if (p.kind === "end") {
+      $("ovTask").textContent = "終わりです";
+    } else {
+      $("ovTask").textContent = `準備・切り替え（あと ${Math.max(0, Math.ceil(p.end - sec))} 秒）→ 次：${nameOf(p.next)}`;
+    }
+    $("ovSub").textContent = "認識の結果";
+    $("ovStats").textContent = T.n ? `ここまでの正解率 ${((100 * T.correct) / T.n).toFixed(0)}%（${T.n}回の判定）` : "動作が始まって2秒後から数えます";
+    if (sec >= T.protocol.total) finishTest(false);
+  }
+
+  function scoreTest(t) {
+    const T = st.test;
+    const sec = (performance.now() - T.t0) / 1000;
+    const p = T.protocol.phaseAt(sec);
+    if (p.kind !== "act" || sec < p.start + 2 || !st.shown) return;
+    const i = T.classes.indexOf(p.label);
+    if (i < 0) return;
+    T.cm[i][st.shown.k]++;
+    T.n++;
+    if (st.runner.classes[st.shown.k] === p.label) T.correct++;
+  }
+
+  function finishTest(cancelled) {
+    const T = st.test;
+    if (!T) return;
+    clearInterval(T.timer);
+    st.test = null;
+    if (st.sensor.isSim) { st.sensor.activity = NONE; markSim(NONE); }
+    closeOverlay();
+    updateButtons();
+    if (cancelled || !T.n) {
+      setStatus("答え合わせをやめました");
+      return;
+    }
+    const acc = T.correct / T.n;
+    UI.Sound.say(`答え合わせが終わりました。正解率は、${Math.round(acc * 100)}パーセントです。`);
+    const cls = st.runner.classes;
+    const cols = st.order.map((c) => cls.indexOf(c));
+    let html = `<div class="score">正解率 ${(acc * 100).toFixed(1)}%</div><div class="hint">${T.n}回の判定（0.1秒ごと）。行 = 指示した動作、列 = 認識した動作</div>`;
+    html += `<table class="cm"><tr><th>指示 ＼ 認識</th>${cols.map((k) => `<th>${esc(nameOf(cls[k]))}</th>`).join("")}<th>正解率</th></tr>`;
+    T.classes.forEach((c, i) => {
+      const row = T.cm[i];
+      const tot = row.reduce((a, b) => a + b, 0);
+      html += `<tr><th>${esc(nameOf(c))}</th>${cols.map((k) => `<td class="${cls[k] === c ? "diag" : ""}">${row[k]}</td>`).join("")}` +
+        `<td>${tot ? ((100 * row[cls.indexOf(c)]) / tot).toFixed(0) + "%" : "-"}</td></tr>`;
+    });
+    html += "</table>";
+    const info = (st.runner.json.info || {});
+    if (info.test_accuracy !== undefined) html += `<p class="hint">ノートブックのテストの正解率：${(info.test_accuracy * 100).toFixed(1)}%</p>`;
+    $("testResult").innerHTML = html;
+    $("testResult").hidden = false;
+    $("testResult").scrollIntoView({ behavior: "smooth", block: "center" });
+    setStatus(`答え合わせ：正解率 ${(acc * 100).toFixed(1)}%`, "ok");
+  }
+
+  // ======================= にせのセンサ =======================
+  function markSim(a) {
+    for (const b of $("simChoices").children) b.classList.toggle("on", b.dataset.id === a);
+  }
+  if (UI.isSim()) {
+    $("simNote").hidden = false;
+    $("simCard").hidden = false;
+    for (const l of UI.DEFAULT_LABELS.concat([{ id: NONE, name: "なし（ばらばら）", emoji: "🌀" }])) {
+      const b = document.createElement("button");
+      b.className = "choice";
+      b.dataset.id = l.id;
+      b.style.color = l.id === NONE ? "#7d8590" : UI.labelColor(l.id);
+      b.innerHTML = `<span class="emo">${esc(l.emoji)}</span><span style="color:var(--ink)">${esc(l.name)}</span>`;
+      b.addEventListener("click", () => { if (!st.test) { st.sensor.activity = l.id; markSim(l.id); } });
+      $("simChoices").appendChild(b);
+    }
+    markSim(NONE);
+  }
+
+  // ======================= はじめに =======================
+  st.chart = new UI.LiveChart($("chartAcc"), [{ color: "#d62728" }, { color: "#2ca02c" }, { color: "#1f77b4" }], { seconds: 5, min: -20, max: 20 });
+  loadSettings();
+  showSettings();
+  setInterval(show, 100);
+  (async () => {
+    const url = new URLSearchParams(location.search).get("model");
+    try {
+      if (url) {
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error(`モデルを読み込めませんでした（${url}：${res.status}）`);
+        loadModelText(await res.text(), "url");
+        return;
+      }
+      const saved = localStorage.getItem(MODEL_KEY);
+      if (saved) loadModelText(saved, "storage");
+      else setStatus("model.json を選んでください");
+    } catch (e) {
+      console.warn(e);
+      setStatus(e.message || "前回のモデルを読み込めませんでした", "err");
+    }
+  })();
+  window.__recognize = { st, loadModelText, startRecognition, stopRecognition, finishTest };   // デバッグ用
+})();
+</script>
+</body>
+</html>

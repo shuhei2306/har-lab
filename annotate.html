@@ -1,0 +1,858 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>② ラベルの確認・修正｜スマホのセンサで行動認識</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+  #timeline { height: 380px; }
+  .series-toggles { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; margin: 6px 0 0; }
+  .series-toggles label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); cursor: pointer; }
+  .series-toggles i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
+  .filesel { max-width: 420px; }
+  .metric { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 13px; margin-top: 8px; }
+  .metric dt { color: var(--muted); }
+  .metric dd { margin: 0; font-weight: 600; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="home" href="index.html">← 手順の一覧</a>
+  <h1><span class="step">2</span>ラベルの確認・修正（アノテーション）</h1>
+  <div class="status" id="status">CSV を開いてください</div>
+</header>
+
+<main class="layout ann">
+  <section class="stage">
+    <div class="dropzone" id="drop">
+      <p style="margin:0 0 8px"><b>CSV をここにドラッグ＆ドロップ</b>（複数まとめてOK）</p>
+      <button class="primary" id="btnOpen">ファイルを選ぶ</button>
+      <input type="file" id="fileInput" accept=".csv,text/csv" multiple hidden>
+      <p class="hint">スマホの collect.html で記録した CSV を開きます。音声ガイドで記録した場合は、指示どおりのラベルが付いているので、
+        <b>実際の動きとずれているところだけ</b>直します。ラベルのない CSV に、あとからラベルを付けることもできます。<br>
+        ファイルはこのパソコンの中だけで処理され、どこにも送信されません。</p>
+    </div>
+
+    <div id="editor" hidden>
+      <div class="filebar">
+        <select id="fileSel" class="filesel"></select>
+        <span class="meta" id="fileInfo"></span>
+        <button class="small" id="btnOpen2">ファイルを追加</button>
+      </div>
+      <div class="timeline-wrap">
+        <div class="row tl-tools">
+          <button class="small" id="zoomOut" title="縮小（- キー）">－</button>
+          <button class="small" id="zoomIn" title="拡大（+ キー）">＋</button>
+          <button class="small" id="zoomAll" title="全体（0 キー）">全体</button>
+          <button class="small" id="prevSeg" title="前の区間の始まりへ（[ キー）">◀ 区間</button>
+          <button class="small" id="nextSeg" title="次の区間の始まりへ（] キー）">区間 ▶</button>
+          <span class="mono" id="timeText" style="font-size:13px;margin-left:6px"></span>
+          <span class="hint" id="selInfo" style="margin:0 0 0 6px"></span>
+        </div>
+        <canvas id="timeline"></canvas>
+        <div class="series-toggles" id="toggles"></div>
+      </div>
+      <p class="hint">
+        <b>操作：</b>グラフを<b>ドラッグ</b>して範囲を選ぶ → 数字キー（<kbd>1</kbd>〜）か右のボタンで、その範囲のラベルが変わります（<kbd>X</kbd> で「なし」）。
+        範囲を選ばずにキーを押すと、カーソル位置の区間まるごとが変わります。
+        「ラベル」の帯の<b>境目をドラッグ</b>すると、区間の長さを直接変えられます。
+        クリックでカーソルを移動、ホイールで拡大・縮小、<kbd>Shift</kbd>＋ホイールで左右に移動。
+        <kbd>←</kbd><kbd>→</kbd> 0.1秒（<kbd>Shift</kbd> で1秒）、<kbd>Esc</kbd> 選択を解除、<kbd>Ctrl</kbd>/<kbd>⌘</kbd>＋<kbd>Z</kbd> 元に戻す、<kbd>Ctrl</kbd>/<kbd>⌘</kbd>＋<kbd>S</kbd> 保存。
+      </p>
+      <section class="card" style="margin-top:10px">
+        <h2>見分け方のヒント（ズボンのポケットに入れた場合）</h2>
+        <p class="hint" style="margin:0">
+          <b>立つ</b>：ほとんど揺れない。スマホが縦なので、重力（約9.8）が <b>ay</b> にかかる（「傾き」が小さい）。
+          <b>座る</b>：ほとんど揺れない。太ももが横になるので、重力が <b>az</b>（または ax）にかかる（「傾き」が90°に近い）。
+          <b>歩く</b>：1秒に約2歩のリズムで揺れる。<b>走る</b>：揺れがずっと大きく、リズムも速い。
+          立ち上がる・座る・ポケットに出し入れする瞬間は、短く大きな動きになります（「なし」にする）。
+        </p>
+      </section>
+    </div>
+  </section>
+
+  <aside class="panel" id="side" hidden>
+    <section class="card">
+      <h2>カーソルの位置</h2>
+      <div class="now-label" id="nowLabel">-</div>
+      <dl class="kv" style="margin-top:8px">
+        <dt>時刻</dt><dd class="mono" id="nowTime">-</dd>
+        <dt>自動のラベル</dt><dd id="nowAuto">-</dd>
+      </dl>
+      <dl class="metric">
+        <dt>揺れの大きさ</dt><dd id="nowMotion">-</dd>
+        <dt>スマホの傾き</dt><dd id="nowTilt">-</dd>
+      </dl>
+      <p class="hint">前後0.5秒の値。揺れ＝加速度の大きさの標準偏差、傾き＝スマホの縦（y 軸）と重力のなす角（0° = 縦、90° = 横）。</p>
+    </section>
+
+    <section class="card">
+      <h2>ラベルを付ける</h2>
+      <div class="palette" id="palette"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="small" id="btnUndo">↶ 元に戻す</button>
+        <button class="small" id="btnRedo">↷ やり直す</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>まとめて整える（必要なときだけ）</h2>
+      <div class="tool-row">ラベルの切り替わりの前後 <input type="number" id="trimMs" value="500" min="0" step="100"> ms を
+        <button class="small" id="btnTrim">「なし」にする</button></div>
+      <div class="tool-row"><input type="number" id="shortMs" value="2000" min="0" step="500"> ms より短い区間を
+        <button class="small" id="btnShort">「なし」にする</button></div>
+      <div class="tool-row"><button class="small" id="btnReset">自動のラベル（音声の指示どおり）に戻す</button></div>
+      <p class="hint">ノートブックでも、切り替わりの前後500msと2秒より短い区間は自動で除きます。ここでは<b>動作の取り違え・大きなずれを直す</b>ことを優先しましょう。</p>
+    </section>
+
+    <section class="card">
+      <h2>ラベルごとの時間</h2>
+      <div id="stats"></div>
+    </section>
+
+    <section class="card">
+      <h2>区間の一覧 <label style="font-weight:400;font-size:12px;margin-left:6px"><input type="checkbox" id="showNone"> なしも表示</label></h2>
+      <div class="seglist" id="seglist"></div>
+    </section>
+
+    <section class="card">
+      <button class="primary big" id="btnSave">修正した CSV を保存</button>
+      <button class="small" id="btnSaveAll" style="margin-top:8px;width:100%" hidden>開いているファイルをすべて保存</button>
+      <p class="hint" id="saveHint">「元の名前_annotated.csv」として、ダウンロードフォルダに保存されます。ノートブックには、こちらをアップロードしてください。</p>
+    </section>
+  </aside>
+</main>
+
+<script src="js/phonelab-core.js"></script>
+<script src="js/phonelab-ui.js"></script>
+<script>
+(() => {
+  "use strict";
+  const UI = window.PhoneLabUI;
+  const PL = window.PhoneLab;
+  const $ = (id) => document.getElementById(id);
+  const esc = UI.esc;
+  const NONE = UI.NONE_ID;
+  const tl = $("timeline");
+  const tctx = tl.getContext("2d");
+
+  const FILES = [];        // 開いたファイル（それぞれ D）
+  let D = null;            // いま表示しているファイル
+  const S = {              // 表示の状態
+    cur: 0, viewA: 0, viewB: 1, sel: null, drag: null, palette: [],
+    show: { ax: true, ay: true, az: true, an: false, gx: true, gy: true, gz: true, gn: false, tilt: true },
+  };
+  const SERIES = [
+    { k: "ax", name: "ax", color: "#d62728", lane: "acc" }, { k: "ay", name: "ay", color: "#2ca02c", lane: "acc" },
+    { k: "az", name: "az", color: "#1f77b4", lane: "acc" }, { k: "an", name: "|a|", color: "#111111", lane: "acc" },
+    { k: "gx", name: "gx", color: "#d62728", lane: "gyro" }, { k: "gy", name: "gy", color: "#2ca02c", lane: "gyro" },
+    { k: "gz", name: "gz", color: "#1f77b4", lane: "gyro" }, { k: "gn", name: "|ω|", color: "#111111", lane: "gyro" },
+    { k: "tilt", name: "傾き", color: "#8e44ad", lane: "tilt" },
+  ];
+
+  function setStatus(text, kind) {
+    $("status").textContent = text;
+    $("status").className = "status" + (kind ? " " + kind : "");
+  }
+
+  // ======================= 読み込み =======================
+  function openPicker() { $("fileInput").value = ""; $("fileInput").click(); }
+  $("btnOpen").addEventListener("click", openPicker);
+  $("btnOpen2").addEventListener("click", openPicker);
+  $("fileInput").addEventListener("change", (e) => handleFiles(Array.from(e.target.files)));
+  document.body.addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
+  document.body.addEventListener("dragleave", (e) => { if (e.target === document.body || e.target === $("drop")) $("drop").classList.remove("over"); });
+  document.body.addEventListener("drop", (e) => {
+    e.preventDefault();
+    $("drop").classList.remove("over");
+    handleFiles(Array.from(e.dataTransfer.files));
+  });
+
+  async function handleFiles(files) {
+    const csvs = files.filter((f) => /\.csv$/i.test(f.name));
+    if (!csvs.length) { setStatus("CSV ファイル（.csv）を選んでください", "err"); return; }
+    let last = null;
+    for (const f of csvs) {
+      try {
+        const d = parseData(f.name, await f.text());
+        const old = FILES.findIndex((x) => x.name === d.name);
+        if (old >= 0) {
+          if (FILES[old].dirty && !confirm(`${d.name} は修正中です。読み込み直しますか？（修正は消えます）`)) continue;
+          FILES[old] = d;
+        } else FILES.push(d);
+        last = d;
+      } catch (e) {
+        console.error(e);
+        setStatus(`${f.name}：読み込めませんでした（${e.message}）`, "err");
+      }
+    }
+    if (last) select(last);
+  }
+
+  function parseData(name, text) {
+    const { header, rows } = PL.parseCSV(text);
+    const col = {};
+    header.forEach((h, i) => (col[h] = i));
+    const need = ["t_ms", "label"].concat(PL.CHANNELS);
+    const lack = need.filter((c) => !(c in col));
+    if (lack.length) throw new Error(`必要な列がありません（${lack.join(", ")}）`);
+    const n = rows.length;
+    if (n < 2) throw new Error("データの行がありません");
+    const t = new Float64Array(n);
+    const V = {};
+    for (const k of ["ax", "ay", "az", "gx", "gy", "gz", "an", "gn", "tilt"]) V[k] = new Float32Array(n);
+    const labels = new Array(n), auto = new Array(n);
+    const num = (s) => (s === undefined || s === "" ? NaN : parseFloat(s));
+    for (let i = 0; i < n; i++) {
+      const r = rows[i];
+      t[i] = parseFloat(r[col.t_ms]);
+      for (const c of PL.CHANNELS) V[c][i] = num(r[col[c]]);
+      V.an[i] = Math.hypot(V.ax[i], V.ay[i], V.az[i]);
+      V.gn[i] = Math.hypot(V.gx[i], V.gy[i], V.gz[i]);
+      V.tilt[i] = V.an[i] > 1e-6 ? (Math.acos(Math.min(1, Math.abs(V.ay[i]) / V.an[i])) * 180) / Math.PI : NaN;
+      labels[i] = (r[col.label] || NONE).trim() || NONE;
+      auto[i] = "label_auto" in col ? ((r[col.label_auto] || NONE).trim() || NONE) : labels[i];
+    }
+    // 揺れの大きさ（前後0.5秒の |a| の標準偏差）
+    const motion = new Float32Array(n);
+    let a = 0, b = 0, s1 = 0, s2 = 0, cnt = 0;
+    for (let i = 0; i < n; i++) {
+      while (b < n && t[b] <= t[i] + 500) { const v = V.an[b]; if (Number.isFinite(v)) { s1 += v; s2 += v * v; cnt++; } b++; }
+      while (t[a] < t[i] - 500) { const v = V.an[a]; if (Number.isFinite(v)) { s1 -= v; s2 -= v * v; cnt--; } a++; }
+      motion[i] = cnt > 1 ? Math.sqrt(Math.max(0, s2 / cnt - (s1 / cnt) * (s1 / cnt))) : 0;
+    }
+    // 縦軸の範囲（外れた値に引っぱられないように 99.5% 点で決める）
+    const range = (keys, minR) => {
+      const vals = [];
+      for (const k of keys) for (let i = 0; i < n; i += 3) { const v = Math.abs(V[k][i]); if (Number.isFinite(v)) vals.push(v); }
+      vals.sort((x, y) => x - y);
+      return Math.max(minR, vals.length ? vals[Math.floor(vals.length * 0.995)] * 1.1 : minR);
+    };
+    const first = rows[0];
+    const get = (c, dflt) => (c in col && first[col[c]] !== undefined && first[col[c]] !== "" ? first[col[c]] : dflt);
+    return {
+      name, header, rows, col, n, t, V, labels, auto, motion,
+      accR: range(["ax", "ay", "az", "an"], 12), gyroR: range(["gx", "gy", "gz", "gn"], 60),
+      session: get("session", name.replace(/\.csv$/i, "")), subject: get("subject", ""), device: get("device", ""),
+      placement: get("placement", ""), undo: [], redo: [], dirty: false,
+      viewA: t[0], viewB: t[n - 1], cur: t[0],
+    };
+  }
+
+  function select(d) {
+    if (D) { D.viewA = S.viewA; D.viewB = S.viewB; D.cur = S.cur; }
+    D = d;
+    S.sel = null;
+    S.viewA = d.viewA; S.viewB = d.viewB; S.cur = d.cur;
+    buildPalette();
+    $("drop").hidden = true;
+    $("editor").hidden = false;
+    $("side").hidden = false;
+    renderFileSel();
+    const dur = (d.t[d.n - 1] - d.t[0]) / 1000;
+    const rate = (d.n - 1) / Math.max(dur, 1e-9);
+    $("fileInfo").textContent = `${dur.toFixed(1)}秒・${d.n}サンプル（${rate.toFixed(0)} Hz）・${d.subject || "?"}・${d.device || "?"}・${d.placement ? UI.placementName(d.placement) : "?"}`;
+    resizeTimeline();
+    refreshAll();
+    setStatus(`開きました：${d.name}`, "ok");
+  }
+
+  function renderFileSel() {
+    const sel = $("fileSel");
+    sel.innerHTML = "";
+    FILES.forEach((f, i) => {
+      const o = document.createElement("option");
+      o.value = i;
+      o.textContent = (f.dirty ? "● " : "") + f.name;
+      if (f === D) o.selected = true;
+      sel.appendChild(o);
+    });
+    $("btnSaveAll").hidden = FILES.length < 2;
+  }
+  $("fileSel").addEventListener("change", () => { select(FILES[Number($("fileSel").value)]); $("fileSel").blur(); });
+
+  // ======================= ラベル =======================
+  function buildPalette() {
+    const defs = UI.loadLabels();
+    const ids = new Set(defs.map((l) => l.id));
+    const extra = [];
+    for (const f of FILES) for (const l of f.labels.concat(f.auto)) if (l !== NONE && !ids.has(l)) { ids.add(l); extra.push({ id: l, name: l }); }
+    S.palette = defs.concat(extra).map((l, i) => Object.assign({}, l, { key: i < 9 ? String(i + 1) : "" }));
+    const box = $("palette");
+    box.innerHTML = "";
+    for (const l of S.palette.concat([{ key: "x", id: NONE, name: "なし（使わない）" }])) {
+      const b = document.createElement("button");
+      const c = l.id === NONE ? "#7d8590" : UI.labelColor(l.id);
+      b.innerHTML = `<span class="chip" style="background:${c}">${esc((l.key || "").toUpperCase())}</span><span>${esc(l.emoji ? l.emoji + " " : "")}${esc(l.name)}</span>`;
+      b.title = l.id;
+      b.addEventListener("click", () => applyLabel(l.id));
+      box.appendChild(b);
+    }
+  }
+  function nameOf(id) {
+    if (id === NONE) return "なし";
+    const l = S.palette.find((x) => x.id === id);
+    return l ? l.name : id;
+  }
+
+  function indexAt(ms) {    // ms 以前で最後のサンプルの番号
+    const t = D.t;
+    let lo = 0, hi = D.n - 1;
+    if (ms < t[0]) return 0;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (t[mid] <= ms) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+  function runAt(i) {
+    const L = D.labels;
+    let a = i, b = i;
+    while (a > 0 && L[a - 1] === L[i]) a--;
+    while (b < D.n - 1 && L[b + 1] === L[i]) b++;
+    return [a, b];
+  }
+  function snapshot() {
+    D.undo.push(D.labels.slice());
+    if (D.undo.length > 80) D.undo.shift();
+    D.redo = [];
+  }
+  function changed(msg) {
+    D.dirty = true;
+    renderFileSel();
+    refreshAll();
+    if (msg) setStatus(msg, "");
+  }
+
+  function applyLabel(id) {
+    if (!D) return;
+    let a, b;
+    if (S.sel) {
+      a = indexAt(S.sel[0]);
+      if (D.t[a] < S.sel[0]) a++;
+      b = indexAt(S.sel[1]);
+    } else {
+      [a, b] = runAt(indexAt(S.cur));
+      if (D.labels[a] === NONE && id !== NONE) {
+        setStatus("「なし」の区間にラベルを付けるときは、先にグラフをドラッグして範囲を選んでください", "err");
+        return;
+      }
+    }
+    if (a > b) return;
+    snapshot();
+    for (let i = a; i <= b; i++) D.labels[i] = id;
+    changed(`${UI.fmtTime(D.t[a] - D.t[0])}〜${UI.fmtTime(D.t[b] - D.t[0])} を「${nameOf(id)}」にしました`);
+  }
+
+  function trimBoundaries(ms) {
+    const L = D.labels, t = D.t;
+    const out = L.slice();
+    for (let i = 1; i < D.n; i++) {
+      if (L[i] === L[i - 1]) continue;
+      const bnd = (t[i - 1] + t[i]) / 2;
+      for (let j = indexAt(bnd - ms); j < D.n && t[j] <= bnd + ms; j++) if (Math.abs(t[j] - bnd) <= ms) out[j] = NONE;
+    }
+    return out;
+  }
+  function removeShort(ms) {
+    const L = D.labels.slice();
+    let a = 0;
+    for (let i = 1; i <= D.n; i++) {
+      if (i === D.n || L[i] !== L[a]) {
+        if (L[a] !== NONE && D.t[i - 1] - D.t[a] < ms) for (let j = a; j < i; j++) L[j] = NONE;
+        a = i;
+      }
+    }
+    return L;
+  }
+  $("btnTrim").addEventListener("click", () => {
+    if (!D) return;
+    snapshot();
+    D.labels = trimBoundaries(Math.max(0, Number($("trimMs").value) || 0));
+    changed("切り替わりの前後を「なし」にしました");
+  });
+  $("btnShort").addEventListener("click", () => {
+    if (!D) return;
+    snapshot();
+    D.labels = removeShort(Math.max(0, Number($("shortMs").value) || 0));
+    changed("短い区間を「なし」にしました");
+  });
+  $("btnReset").addEventListener("click", () => {
+    if (!D) return;
+    snapshot();
+    D.labels = D.auto.slice();
+    changed("自動のラベルに戻しました");
+  });
+  function undo() {
+    if (!D || !D.undo.length) return;
+    D.redo.push(D.labels);
+    D.labels = D.undo.pop();
+    changed("元に戻しました");
+  }
+  function redo() {
+    if (!D || !D.redo.length) return;
+    D.undo.push(D.labels);
+    D.labels = D.redo.pop();
+    changed("やり直しました");
+  }
+  $("btnUndo").addEventListener("click", undo);
+  $("btnRedo").addEventListener("click", redo);
+
+  // ======================= 保存 =======================
+  function saveFile(d) {
+    const li = d.col.label;
+    const lines = [d.header.join(",")];
+    for (let i = 0; i < d.n; i++) {
+      const r = d.rows[i].slice();
+      r[li] = d.labels[i];
+      lines.push(r.join(","));
+    }
+    const base = d.name.replace(/\.csv$/i, "").replace(/\s*\(\d+\)$/, "").replace(/_annotated$/, "");
+    const name = `${base}_annotated.csv`;
+    UI.download(name, lines.join("\n") + "\n", "text/csv");
+    d.dirty = false;
+    return name;
+  }
+  function save() {
+    if (!D) return;
+    const name = saveFile(D);
+    renderFileSel();
+    setStatus(`保存しました：${name}（ダウンロードフォルダ）`, "ok");
+  }
+  $("btnSave").addEventListener("click", save);
+  $("btnSaveAll").addEventListener("click", () => {
+    FILES.forEach((f, i) => setTimeout(() => { saveFile(f); renderFileSel(); }, i * 400));
+    setStatus(`${FILES.length}個のファイルを保存しました（ダウンロードフォルダ）`, "ok");
+  });
+  window.addEventListener("beforeunload", (e) => { if (FILES.some((f) => f.dirty)) { e.preventDefault(); e.returnValue = ""; } });
+
+  // ======================= カーソル =======================
+  function seek(ms) {
+    if (!D) return;
+    S.cur = Math.min(Math.max(ms, D.t[0]), D.t[D.n - 1]);
+    keepInView();
+    drawAll();
+  }
+  function keepInView() {
+    const span = S.viewB - S.viewA;
+    if (S.cur < S.viewA || S.cur > S.viewB) {
+      S.viewA = Math.max(D.t[0], S.cur - span * 0.1);
+      S.viewB = S.viewA + span;
+      clampView();
+    }
+  }
+
+  // ======================= 描画 =======================
+  function refreshAll() {
+    drawAll();
+    renderStats();
+    renderSegments();
+    $("btnUndo").disabled = !D.undo.length;
+    $("btnRedo").disabled = !D.redo.length;
+  }
+  function drawAll() {
+    if (!D) return;
+    drawTimeline();
+    updateNow();
+  }
+
+  function windowStat(i) {
+    const a = indexAt(D.t[i] - 500), b = indexAt(D.t[i] + 500);
+    let tilt = 0, n = 0;
+    for (let j = a; j <= b; j++) if (Number.isFinite(D.V.tilt[j])) { tilt += D.V.tilt[j]; n++; }
+    return { motion: D.motion[i], tilt: n ? tilt / n : NaN };
+  }
+
+  function updateNow() {
+    const i = indexAt(S.cur);
+    const lab = D.labels[i];
+    const color = lab === NONE ? "#7d8590" : UI.labelColor(lab);
+    $("nowLabel").textContent = nameOf(lab);
+    $("nowLabel").style.background = color;
+    $("nowTime").textContent = `${UI.fmtTime(S.cur - D.t[0])}（${i}番目のサンプル）`;
+    $("nowAuto").textContent = nameOf(D.auto[i]) + (D.auto[i] !== lab ? "（修正あり）" : "");
+    const w = windowStat(i);
+    $("nowMotion").textContent = `${w.motion.toFixed(2)} m/s²（${w.motion < 0.3 ? "ほぼ静止" : w.motion < 2.5 ? "小さく揺れている" : w.motion < 6 ? "大きく揺れている" : "とても激しく揺れている"}）`;
+    $("nowTilt").textContent = Number.isFinite(w.tilt) ? `${w.tilt.toFixed(0)}°（${w.tilt < 35 ? "縦向き" : w.tilt > 60 ? "横向き" : "ななめ"}）` : "-";
+    $("timeText").textContent = `${UI.fmtTime(S.cur - D.t[0])} / ${UI.fmtTime(D.t[D.n - 1] - D.t[0])}`;
+    if (S.sel) {
+      $("selInfo").textContent = `選択中：${UI.fmtTime(S.sel[0] - D.t[0])}〜${UI.fmtTime(S.sel[1] - D.t[0])}（${((S.sel[1] - S.sel[0]) / 1000).toFixed(2)}秒）→ キーでラベルを付ける`;
+    } else $("selInfo").textContent = "";
+    for (const el of $("seglist").children) el.classList.toggle("current", Number(el.dataset.a) <= i && i <= Number(el.dataset.b));
+  }
+
+  // --- タイムライン ---
+  const GUT = 64;                // 左の見出しの幅
+  const LANE = { axis: [0, 18], label: [22, 58], auto: [62, 72], acc: [80, 210], gyro: [218, 330], tilt: [338, 374] };
+  let tlW = 800, tlH = 380, dpr = 1;
+
+  function resizeTimeline() {
+    dpr = window.devicePixelRatio || 1;
+    tlW = Math.max(300, tl.clientWidth);
+    tlH = 380;
+    tl.width = Math.round(tlW * dpr);
+    tl.height = Math.round(tlH * dpr);
+    drawTimeline();
+  }
+  window.addEventListener("resize", () => { if (D) resizeTimeline(); });
+
+  const xOf = (ms) => GUT + ((ms - S.viewA) / (S.viewB - S.viewA)) * (tlW - GUT - 6);
+  const msOf = (x) => S.viewA + ((x - GUT) / (tlW - GUT - 6)) * (S.viewB - S.viewA);
+
+  function clampView() {
+    const a = D.t[0], b = D.t[D.n - 1];
+    const span = Math.min(Math.max(S.viewB - S.viewA, 1000), b - a || 1);
+    if (S.viewA < a) S.viewA = a;
+    if (S.viewA + span > b) S.viewA = b - span;
+    S.viewB = S.viewA + span;
+  }
+  function niceStep(span) {
+    const steps = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 30000, 60000, 120000];
+    return steps.find((s) => span / s <= 10) || 300000;
+  }
+
+  // 1本の線を描く（サンプルが画面の点より多いときは、点ごとの最小・最大でまとめる）
+  function drawSeries(g, arr, i0, i1, lo, hi, y0, y1) {
+    const yOf = (v) => y1 - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (y1 - y0);
+    const perPx = (i1 - i0) / Math.max(1, tlW - GUT);
+    g.beginPath();
+    let pen = false;
+    if (perPx <= 2) {
+      for (let i = i0; i <= i1; i++) {
+        const v = arr[i];
+        if (!Number.isFinite(v)) { pen = false; continue; }
+        const x = xOf(D.t[i]), y = yOf(v);
+        if (pen) g.lineTo(x, y); else { g.moveTo(x, y); pen = true; }
+      }
+    } else {
+      let px = -1, mn = Infinity, mx = -Infinity;
+      const flush = () => {
+        if (px < 0 || mn === Infinity) return;
+        if (pen) g.lineTo(px, yOf(mn)); else { g.moveTo(px, yOf(mn)); pen = true; }
+        g.lineTo(px, yOf(mx));
+      };
+      for (let i = i0; i <= i1; i++) {
+        const x = Math.round(xOf(D.t[i]));
+        if (x !== px) { flush(); px = x; mn = Infinity; mx = -Infinity; }
+        const v = arr[i];
+        if (Number.isFinite(v)) { if (v < mn) mn = v; if (v > mx) mx = v; }
+      }
+      flush();
+    }
+    g.stroke();
+  }
+
+  function drawTimeline() {
+    if (!D) return;
+    const g = tctx;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, tlW, tlH);
+    g.font = "11px system-ui, sans-serif";
+    g.textBaseline = "middle";
+    const i0 = Math.max(0, indexAt(S.viewA) - 1), i1 = Math.min(D.n - 1, indexAt(S.viewB) + 1);
+
+    // 目盛り
+    const step = niceStep(S.viewB - S.viewA);
+    g.fillStyle = "#5d6878";
+    g.strokeStyle = "#eef0f3";
+    g.lineWidth = 1;
+    for (let m = Math.ceil((S.viewA - D.t[0]) / step) * step; m <= S.viewB - D.t[0]; m += step) {
+      const x = xOf(m + D.t[0]);
+      g.beginPath(); g.moveTo(x, LANE.axis[1]); g.lineTo(x, tlH); g.stroke();
+      g.fillText(UI.fmtTime(m).replace(/\.0$/, ""), x + 3, 9);
+    }
+    // 見出し
+    g.fillStyle = "#5d6878";
+    g.fillText("ラベル", 6, (LANE.label[0] + LANE.label[1]) / 2);
+    g.fillText("自動", 6, (LANE.auto[0] + LANE.auto[1]) / 2);
+    g.fillText("加速度", 6, LANE.acc[0] + 10);
+    g.fillText(`±${Math.round(D.accR)}`, 6, LANE.acc[0] + 26);
+    g.fillText("角速度", 6, LANE.gyro[0] + 10);
+    g.fillText(`±${Math.round(D.gyroR)}`, 6, LANE.gyro[0] + 26);
+    g.fillText("傾き", 6, (LANE.tilt[0] + LANE.tilt[1]) / 2);
+
+    // ラベルの帯
+    const band = (labels, lane, withText) => {
+      let a = i0;
+      for (let i = i0 + 1; i <= i1 + 1; i++) {
+        if (i > i1 || labels[i] !== labels[a]) {
+          const ta = D.t[a], tb = i <= D.n - 1 ? D.t[i] : D.t[D.n - 1];
+          const x0 = Math.max(GUT, xOf(ta)), x1 = Math.min(tlW - 6, xOf(tb));
+          if (x1 > x0) {
+            g.fillStyle = labels[a] === NONE ? "#e4e7ec" : UI.labelColor(labels[a]);
+            g.fillRect(x0, lane[0], x1 - x0, lane[1] - lane[0]);
+            if (withText && labels[a] !== NONE && x1 - x0 > 40) {
+              g.save();
+              g.beginPath(); g.rect(x0, lane[0], x1 - x0, lane[1] - lane[0]); g.clip();
+              g.fillStyle = "#fff";
+              g.font = "bold 12px system-ui, sans-serif";
+              g.fillText(nameOf(labels[a]), x0 + 5, (lane[0] + lane[1]) / 2);
+              g.restore();
+            }
+          }
+          a = i;
+        }
+      }
+    };
+    band(D.labels, LANE.label, true);
+    band(D.auto, LANE.auto, false);
+
+    // グラフ
+    const panels = [["acc", -D.accR, D.accR], ["gyro", -D.gyroR, D.gyroR], ["tilt", 0, 90]];
+    for (const [lane, lo, hi] of panels) {
+      const [y0, y1] = LANE[lane];
+      g.strokeStyle = "#dde1e7";
+      g.lineWidth = 1;
+      g.strokeRect(GUT, y0, tlW - GUT - 6, y1 - y0);
+      if (lo < 0) {
+        const yz = y1 - ((0 - lo) / (hi - lo)) * (y1 - y0);
+        g.strokeStyle = "#eef0f3";
+        g.beginPath(); g.moveTo(GUT, yz); g.lineTo(tlW - 6, yz); g.stroke();
+      }
+      g.save();
+      g.beginPath(); g.rect(GUT, y0, tlW - GUT - 6, y1 - y0); g.clip();
+      for (const s of SERIES) {
+        if (s.lane !== lane || !S.show[s.k]) continue;
+        g.strokeStyle = s.color;
+        g.lineWidth = s.k === "an" || s.k === "gn" ? 1.4 : 1;
+        g.globalAlpha = s.k === "an" || s.k === "gn" || s.k === "tilt" ? 0.9 : 0.75;
+        drawSeries(g, D.V[s.k], i0, i1, lo, hi, y0, y1);
+      }
+      g.restore();
+      g.globalAlpha = 1;
+    }
+    // 選択範囲
+    if (S.sel) {
+      const x0 = Math.max(GUT, xOf(S.sel[0])), x1 = Math.min(tlW - 6, xOf(S.sel[1]));
+      if (x1 > x0) {
+        g.fillStyle = "rgba(36, 83, 199, 0.14)";
+        g.fillRect(x0, LANE.label[0] - 2, x1 - x0, tlH - LANE.label[0] + 2);
+        g.strokeStyle = "rgba(36, 83, 199, 0.9)";
+        g.lineWidth = 1.5;
+        g.strokeRect(x0, LANE.label[0] - 2, x1 - x0, tlH - LANE.label[0] + 2);
+      }
+    }
+    // カーソル
+    const xc = xOf(S.cur);
+    if (xc >= GUT && xc <= tlW) {
+      g.strokeStyle = "#e0322b";
+      g.lineWidth = 2;
+      g.beginPath(); g.moveTo(xc, 0); g.lineTo(xc, tlH); g.stroke();
+    }
+  }
+
+  // 系列の表示・非表示
+  function renderToggles() {
+    $("toggles").innerHTML = SERIES.map((s) =>
+      `<label><input type="checkbox" data-k="${s.k}"${S.show[s.k] ? " checked" : ""}><i style="background:${s.color}"></i>${esc(s.name)}</label>`).join("") +
+      '<span class="hint" style="margin:0">（加速度 m/s²・角速度 deg/s・傾き＝スマホの縦と重力のなす角 0〜90°）</span>';
+    for (const cb of $("toggles").querySelectorAll("input")) {
+      cb.addEventListener("change", () => { S.show[cb.dataset.k] = cb.checked; drawTimeline(); });
+    }
+  }
+
+  // ラベルの帯の「境目」を探す（ドラッグで動かす用）
+  function boundaryNear(x) {
+    if (!D) return -1;
+    const i = indexAt(msOf(x));
+    for (let d = -40; d <= 40; d++) {
+      const j = i + d;
+      if (j <= 0 || j >= D.n) continue;
+      if (D.labels[j] !== D.labels[j - 1] && Math.abs(xOf((D.t[j - 1] + D.t[j]) / 2) - x) <= 5) return j;
+    }
+    return -1;
+  }
+
+  // タイムラインの操作
+  tl.addEventListener("pointerdown", (e) => {
+    if (!D) return;
+    const r = tl.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    if (x < GUT) return;
+    try { tl.setPointerCapture(e.pointerId); } catch (err) { /* 無視 */ }
+    const b = y >= LANE.label[0] && y <= LANE.label[1] ? boundaryNear(x) : -1;
+    if (b > 0) {
+      snapshot();
+      S.drag = { kind: "boundary", i: b, left: D.labels[b - 1], right: D.labels[b], base: D.labels.slice(), moved: false };
+      return;
+    }
+    const ms = msOf(x);
+    S.drag = { kind: "select", x0: x, ms0: e.shiftKey && S.sel ? (Math.abs(ms - S.sel[0]) < Math.abs(ms - S.sel[1]) ? S.sel[1] : S.sel[0]) : ms, moved: e.shiftKey && !!S.sel };
+  });
+  tl.addEventListener("pointermove", (e) => {
+    if (!D) return;
+    const r = tl.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    if (!S.drag) {
+      tl.style.cursor = y >= LANE.label[0] && y <= LANE.label[1] && boundaryNear(x) > 0 ? "ew-resize" : "crosshair";
+      return;
+    }
+    if (S.drag.kind === "boundary") {
+      const dg = S.drag;
+      const j = Math.min(D.n - 1, Math.max(1, indexAt(msOf(Math.min(Math.max(x, GUT), tlW - 6))) + 1));
+      const L = dg.base.slice();
+      if (j < dg.i) for (let k = j; k < dg.i; k++) L[k] = dg.right;      // 右の区間を左へ広げる
+      else for (let k = dg.i; k < j; k++) L[k] = dg.left;                 // 左の区間を右へ広げる
+      D.labels = L;
+      dg.moved = true;
+      drawAll();
+      return;
+    }
+    if (Math.abs(x - S.drag.x0) > 3) S.drag.moved = true;
+    if (S.drag.moved) {
+      const ms = msOf(Math.min(Math.max(x, GUT), tlW - 6));
+      S.sel = [Math.min(S.drag.ms0, ms), Math.max(S.drag.ms0, ms)];
+      drawTimeline();
+      updateNow();
+    }
+  });
+  tl.addEventListener("pointerup", (e) => {
+    if (!D || !S.drag) return;
+    const r = tl.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    if (S.drag.kind === "boundary") {
+      if (S.drag.moved) changed(`「${nameOf(S.drag.left)}」と「${nameOf(S.drag.right)}」の境目を動かしました`);
+      else D.undo.pop();
+      S.drag = null;
+      return;
+    }
+    if (!S.drag.moved) {
+      S.sel = null;
+      seek(msOf(x));
+    } else if (S.sel) {
+      const a = indexAt(S.sel[0]);
+      seek(D.t[a] < S.sel[0] ? D.t[Math.min(D.n - 1, a + 1)] : D.t[a]);
+    }
+    S.drag = null;
+  });
+  tl.addEventListener("wheel", (e) => {
+    if (!D) return;
+    e.preventDefault();
+    const r = tl.getBoundingClientRect();
+    const span = S.viewB - S.viewA;
+    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      const d = (e.shiftKey ? e.deltaY : e.deltaX) / (tlW - GUT) * span;
+      S.viewA += d; S.viewB += d;
+    } else {
+      const center = msOf(Math.max(GUT, e.clientX - r.left));
+      const k = Math.exp(e.deltaY * 0.0015);
+      S.viewA = center - (center - S.viewA) * k;
+      S.viewB = center + (S.viewB - center) * k;
+    }
+    clampView();
+    drawTimeline();
+  }, { passive: false });
+
+  function zoom(k) {
+    const c = S.cur, span = (S.viewB - S.viewA) * k;
+    S.viewA = c - span / 2; S.viewB = c + span / 2;
+    clampView();
+    drawTimeline();
+  }
+  function zoomAll() { S.viewA = D.t[0]; S.viewB = D.t[D.n - 1]; drawTimeline(); }
+  $("zoomIn").addEventListener("click", () => zoom(0.5));
+  $("zoomOut").addEventListener("click", () => zoom(2));
+  $("zoomAll").addEventListener("click", zoomAll);
+
+  function jumpSegment(dir) {
+    if (!D) return;
+    let i = indexAt(S.cur);
+    const L = D.labels;
+    if (dir > 0) {
+      while (i < D.n - 1 && L[i + 1] === L[i]) i++;
+      if (i < D.n - 1) i++;
+    } else {
+      while (i > 0 && L[i - 1] === L[i]) i--;
+      if (i > 0 && D.t[i] >= S.cur - 1) { i--; while (i > 0 && L[i - 1] === L[i]) i--; }
+    }
+    S.sel = null;
+    seek(D.t[i]);
+  }
+  $("prevSeg").addEventListener("click", () => jumpSegment(-1));
+  $("nextSeg").addEventListener("click", () => jumpSegment(1));
+
+  // ======================= 一覧・集計 =======================
+  function runs(L) {
+    const out = [];
+    let a = 0;
+    for (let i = 1; i <= D.n; i++) if (i === D.n || L[i] !== L[a]) { out.push([a, i - 1, L[a]]); a = i; }
+    return out;
+  }
+  function renderSegments() {
+    const box = $("seglist");
+    box.innerHTML = "";
+    const showNone = $("showNone").checked;
+    for (const [a, b, lab] of runs(D.labels)) {
+      if (lab === NONE && !showNone) continue;
+      const div = document.createElement("div");
+      div.className = "seg";
+      div.dataset.a = a;
+      div.dataset.b = b;
+      const dur = (D.t[b] - D.t[a]) / 1000;
+      div.innerHTML = `<span class="sw" style="background:${lab === NONE ? "#c9ced6" : UI.labelColor(lab)}"></span>` +
+        `<span>${esc(nameOf(lab))}</span><span class="when">${UI.fmtTime(D.t[a] - D.t[0])}（${dur.toFixed(1)}秒）</span>`;
+      div.addEventListener("click", () => {
+        S.sel = [D.t[a], D.t[b]];
+        const span = S.viewB - S.viewA;
+        if (D.t[b] - D.t[a] > span * 0.9 || D.t[a] < S.viewA || D.t[b] > S.viewB) {
+          const pad = Math.max(1000, (D.t[b] - D.t[a]) * 0.3);
+          S.viewA = D.t[a] - pad; S.viewB = D.t[b] + pad;
+          clampView();
+        }
+        seek(D.t[a]);
+      });
+      box.appendChild(div);
+    }
+    if (!box.children.length) box.innerHTML = '<span class="hint">ラベルの付いた区間がありません</span>';
+  }
+  $("showNone").addEventListener("change", () => { renderSegments(); updateNow(); });
+
+  function renderStats() {
+    const secs = {};
+    for (let i = 0; i < D.n; i++) {
+      const dt = i < D.n - 1 ? Math.min(200, D.t[i + 1] - D.t[i]) : 0;
+      secs[D.labels[i]] = (secs[D.labels[i]] || 0) + dt / 1000;
+    }
+    const ids = S.palette.map((l) => l.id).filter((id) => secs[id] > 0).concat(secs[NONE] ? [NONE] : []);
+    const max = Math.max(1, ...ids.map((id) => secs[id]));
+    $("stats").innerHTML = ids.map((id) =>
+      `<div class="stat-row"><span>${esc(nameOf(id))}</span><span class="mono">${secs[id].toFixed(1)} 秒</span>` +
+      `<div class="bar"><i style="width:${(100 * secs[id]) / max}%;background:${id === NONE ? "#c9ced6" : UI.labelColor(id)}"></i></div></div>`
+    ).join("") || '<span class="hint">-</span>';
+  }
+
+  // ======================= キー操作 =======================
+  document.addEventListener("keydown", (e) => {
+    if (!D || UI.isTyping(e.target)) return;
+    const mod = e.metaKey || e.ctrlKey;
+    const k = UI.keyOf(e);
+    if (mod && k === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+    if (mod && k === "y") { e.preventDefault(); redo(); return; }
+    if (mod && k === "s") { e.preventDefault(); save(); return; }
+    if (mod || e.altKey) return;
+    switch (e.code) {
+      case "ArrowRight": e.preventDefault(); seek(S.cur + (e.shiftKey ? 1000 : 100)); return;
+      case "ArrowLeft": e.preventDefault(); seek(S.cur - (e.shiftKey ? 1000 : 100)); return;
+      case "Home": e.preventDefault(); seek(D.t[0]); return;
+      case "End": e.preventDefault(); seek(D.t[D.n - 1]); return;
+      case "Escape": S.sel = null; drawAll(); return;
+      case "BracketLeft": jumpSegment(-1); return;
+      case "BracketRight": jumpSegment(1); return;
+      case "Delete": case "Backspace": e.preventDefault(); applyLabel(NONE); return;
+      case "Equal": case "NumpadAdd": zoom(0.5); return;
+      case "Minus": case "NumpadSubtract": zoom(2); return;
+    }
+    if (e.key === "+") { zoom(0.5); return; }
+    if (k === "0") { zoomAll(); return; }
+    if (k === "x") { applyLabel(NONE); return; }
+    const l = S.palette.find((x) => x.key && x.key === k);
+    if (l) { e.preventDefault(); applyLabel(l.id); }
+  });
+
+  renderToggles();
+  window.__annotate = { get D() { return D; }, S, FILES, handleFiles, applyLabel, save, seek, select };   // デバッグ用
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>① データ収集｜スマホのセンサで行動認識</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar compact">
+  <a class="home" href="index.html">← 一覧</a>
+  <h1><span class="step">1</span>データ収集</h1>
+  <div class="status" id="status">準備中…</div>
+</header>
+
+<main class="mwrap">
+  <div class="sim-note" id="simNote" hidden>
+    <b>にせのセンサで動いています（?sim）。</b>パソコンで動きを確かめる用です。本物のデータではありません。
+    動作は、音声ガイドの手順（またはフリー記録で選んだ動作）に合わせて自動で合成します。
+  </div>
+
+  <section class="card">
+    <h2>1. 名前とスマホの場所</h2>
+    <label class="field wide"><span>名前（ID）</span>
+      <input type="text" id="subject" placeholder="例：s07 や hana（半角英数字）" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <label class="field wide"><span>スマホの場所</span><select id="placement"></select></label>
+    <p class="hint">名前はファイル名に入ります（学籍番号の一部やニックネームなど。本名は入れなくてOK）。
+      スマホは<b>毎回同じ場所・同じ向き</b>に入れましょう（例：ズボンの右前ポケットに、画面を太もも側・上を上にして）。</p>
+  </section>
+
+  <section class="card">
+    <h2>2. センサの確認</h2>
+    <div class="warn" id="sensorErr" hidden></div>
+    <button class="primary big" id="btnSensor">センサを有効にする</button>
+    <div id="sensorBox" hidden>
+      <div class="live-grid">
+        <div class="cell"><b>ax</b><span id="vax">-</span></div>
+        <div class="cell"><b>ay</b><span id="vay">-</span></div>
+        <div class="cell"><b>az</b><span id="vaz">-</span></div>
+        <div class="cell"><b>|a|</b><span id="van">-</span></div>
+        <div class="cell"><b>gx</b><span id="vgx">-</span></div>
+        <div class="cell"><b>gy</b><span id="vgy">-</span></div>
+        <div class="cell"><b>gz</b><span id="vgz">-</span></div>
+        <div class="cell"><b>Hz</b><span id="vhz">-</span></div>
+      </div>
+      <canvas class="live-chart" id="chartAcc"></canvas>
+      <div class="legend"><span><i style="background:#d62728"></i>ax</span><span><i style="background:#2ca02c"></i>ay</span><span><i style="background:#1f77b4"></i>az</span><span>加速度 [m/s²]・直近5秒</span></div>
+      <div class="sensor-flags" id="flags"></div>
+      <p class="hint"><b>確かめ方：</b>画面を上にして机に置くと <b>az が +9.8 くらい</b>、縦に立てると <b>ay が +9.8 くらい</b>になればOK。
+        スマホを回すと gx・gy・gz（角速度 [deg/s]）が変わります。</p>
+      <details class="settings">
+        <summary>加速度の符号（＋−が逆のときだけ変える）</summary>
+        <label class="field wide" style="margin-top:8px"><span>符号</span>
+          <select id="accSign">
+            <option value="auto">自動（iPhone は反転してそろえる）</option>
+            <option value="1">そのまま</option>
+            <option value="-1">反転する</option>
+          </select></label>
+        <p class="hint">iPhone と Android では、ブラウザが返す加速度の符号が逆なので、自動で Android と同じ向きにそろえています。
+          上の確かめ方で az が −9.8 になってしまうときだけ変えてください（認識アプリにも同じ設定が使われます）。</p>
+      </details>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3. 記録する</h2>
+    <div class="tabs">
+      <button id="tabGuide" class="on">音声ガイドで<br>まとめて（おすすめ）</button>
+      <button id="tabFree">1つの動作だけ</button>
+    </div>
+
+    <div id="paneGuide">
+      <div class="proto" id="proto"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="small" id="btnAddStep">＋ 動作を追加</button>
+        <button class="small" id="btnResetProto">初期設定に戻す</button>
+      </div>
+      <div class="opts">
+        <label>はじめの準備 <input type="number" id="optPrep" min="3" max="60" step="1"> 秒</label>
+        <label>切り替え <input type="number" id="optGap" min="2" max="30" step="1"> 秒</label>
+        <label>くり返し <input type="number" id="optRounds" min="1" max="5" step="1"> 回</label>
+        <label><input type="checkbox" id="optSpeech" checked> 音声で指示する</label>
+      </div>
+      <p class="total" id="totalText"></p>
+    </div>
+
+    <div id="paneFree" hidden>
+      <div class="choices" id="freeChoices"></div>
+      <div class="opts">
+        <label>はじめの準備 <input type="number" id="freePrep" min="3" max="60" step="1" value="10"> 秒</label>
+        <label>長さ <select id="freeDur"><option value="0">止めるまで</option><option value="30">30秒</option><option value="60" selected>60秒</option><option value="120">120秒</option></select></label>
+      </div>
+      <p class="hint">選んだ動作を続けて記録します。止めるために取り出した最後の3秒は、自動で「なし」になります。</p>
+    </div>
+
+    <button class="rec big" id="btnStart" style="margin-top:12px" disabled>● 記録を始める</button>
+    <p class="hint" id="startHint">先に「センサを有効にする」を押してください。</p>
+  </section>
+
+  <section class="card" id="lastCard" hidden>
+    <h2>記録できました</h2>
+    <div id="lastInfo"></div>
+    <div class="row" style="margin-top:8px">
+      <button class="primary" id="btnShareLast" style="flex:1">共有（AirDrop・ファイルに保存など）</button>
+      <button id="btnDlLast">ダウンロード</button>
+    </div>
+    <p class="hint">パソコンに移して、annotate.html でラベルを確認します。記録は下の「保存した記録」にも残っています。</p>
+  </section>
+
+  <section class="card">
+    <h2>4. 保存した記録 <span class="badge" id="recCount">0</span></h2>
+    <div class="reclist" id="recList"><span class="hint">まだありません</span></div>
+    <div class="row" style="margin-top:10px">
+      <button id="btnShareAll" disabled>すべて共有</button>
+    </div>
+    <p class="hint">記録はこのスマホのブラウザの中に保存されています（ブラウザのデータを消すと消えます。iPhone では、しばらく開かないと消えることがあります）。
+      <b>記録したら、すぐにパソコンに移しましょう。</b>
+      「共有」から AirDrop・「ファイルに保存」・Google ドライブ・LINE の Keep メモなどに送れます。</p>
+  </section>
+
+  <details class="card settings" id="labelSettings">
+    <summary>動作（ラベル）の設定を変える</summary>
+    <table class="label-edit" id="labelTable">
+      <thead><tr><th>表示名</th><th>ラベル名（英数字）</th><th>音声の指示</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="row" style="margin-top:8px">
+      <button class="small" id="btnAddLabel">＋ ラベルを追加</button>
+      <button class="small" id="btnResetLabels">初期設定に戻す</button>
+    </div>
+    <p class="hint">ラベル名は CSV に入る名前で、ノートブック・認識アプリでもそのまま使われます（例：<code>upstairs</code> 階段を上る）。</p>
+  </details>
+</main>
+
+<!-- 記録中の画面（ポケットの中で触れても止まらないように、長押しで止める） -->
+<div class="overlay" id="overlay" hidden>
+  <div class="ov-top"><span class="badge-rec">● 記録中</span><span id="ovClock">0:00</span></div>
+  <div class="ov-main">
+    <div class="ov-emoji" id="ovEmoji">…</div>
+    <div class="ov-now" id="ovNow">準備</div>
+    <div class="ov-sub" id="ovSub"></div>
+    <div class="ov-next" id="ovNext"></div>
+  </div>
+  <div class="ov-main">
+    <div class="ov-bar"><i id="ovBar"></i></div>
+    <div class="ov-stats" id="ovStats"></div>
+    <div class="ov-warn" id="ovWarn" hidden></div>
+    <button class="hold" id="btnHold"><span class="hold-progress"></span><span>長押しで</span><span>止める</span><small>（2秒）</small></button>
+  </div>
+</div>
+
+<script src="js/phonelab-core.js"></script>
+<script src="js/phonelab-ui.js"></script>
+<script>
+(() => {
+  "use strict";
+  const UI = window.PhoneLabUI;
+  const $ = (id) => document.getElementById(id);
+  const esc = UI.esc;
+  const NONE = UI.NONE_ID;
+  const PROTO_KEY = "phonelab.protocol.v1";
+  const DEFAULT_PROTO = { steps: [{ label: "stand", sec: 30 }, { label: "sit", sec: 30 }, { label: "walk", sec: 30 }, { label: "run", sec: 30 }],
+                          prep: 10, gap: 5, rounds: 1, speech: true };
+
+  const st = {
+    sensor: UI.createSensor(),
+    labels: UI.loadLabels(),
+    proto: loadProto(),
+    mode: "guide",
+    freeLabel: "stand",
+    rec: null,             // 記録中のデータ
+    timer: null,
+    lastRec: null,
+    chart: null,
+  };
+
+  function setStatus(text, kind) {
+    $("status").textContent = text;
+    $("status").className = "status" + (kind ? " " + kind : "");
+  }
+  const nameOf = (id) => UI.labelName(id, st.labels);
+
+  function loadProto() {
+    try {
+      const v = JSON.parse(localStorage.getItem(PROTO_KEY) || "null");
+      if (v && Array.isArray(v.steps) && v.steps.length) return Object.assign({}, DEFAULT_PROTO, v);
+    } catch (e) { /* 無視 */ }
+    return JSON.parse(JSON.stringify(DEFAULT_PROTO));
+  }
+  function saveProto() {
+    try { localStorage.setItem(PROTO_KEY, JSON.stringify(st.proto)); } catch (e) { /* 無視 */ }
+  }
+
+  // ======================= 1. 名前と場所 =======================
+  for (const p of UI.PLACEMENTS) {
+    const o = document.createElement("option");
+    o.value = p.id;
+    o.textContent = p.name;
+    $("placement").appendChild(o);
+  }
+  try {
+    $("subject").value = localStorage.getItem("phonelab.subject") || "";
+    $("placement").value = localStorage.getItem("phonelab.placement") || "pocket_front";
+  } catch (e) { /* 無視 */ }
+  $("subject").addEventListener("change", () => {
+    const v = UI.safeName($("subject").value);
+    $("subject").value = v;
+    try { localStorage.setItem("phonelab.subject", v); } catch (e) { /* 無視 */ }
+  });
+  $("placement").addEventListener("change", () => {
+    try { localStorage.setItem("phonelab.placement", $("placement").value); } catch (e) { /* 無視 */ }
+  });
+
+  // ======================= 2. センサ =======================
+  if (UI.isSim()) $("simNote").hidden = false;
+  const problem = UI.sensorProblem();
+  if (problem) {
+    $("sensorErr").textContent = problem;
+    $("sensorErr").hidden = false;
+    setStatus("センサを使えません", "err");
+  } else {
+    setStatus(UI.isSim() ? "にせのセンサ（?sim）" : "「センサを有効にする」を押してください");
+  }
+  $("accSign").value = UI.accSignSetting();
+  $("accSign").addEventListener("change", () => {
+    UI.setAccSignSetting($("accSign").value);
+    st.sensor.sign = UI.accSign();
+  });
+
+  st.chart = new UI.LiveChart($("chartAcc"), [{ color: "#d62728" }, { color: "#2ca02c" }, { color: "#1f77b4" }], { seconds: 5, min: -20, max: 20 });
+
+  $("btnSensor").addEventListener("click", async () => {
+    UI.Sound.unlock();
+    $("sensorErr").hidden = true;
+    const r = await st.sensor.requestPermission();
+    if (r !== "granted") {
+      $("sensorErr").innerHTML = "センサの使用が許可されませんでした。ページを再読み込みして、もう一度「センサを有効にする」→「許可」を押してください。" +
+        "<br>それでもだめなときは、Safari のタブを閉じて開き直してください（iPhone）。";
+      $("sensorErr").hidden = false;
+      setStatus("センサが許可されていません", "err");
+      return;
+    }
+    st.sensor.onSample = onSample;
+    st.sensor.start();
+    $("sensorBox").hidden = false;
+    $("btnSensor").textContent = "センサは有効です";
+    $("btnSensor").disabled = true;
+    setStatus("センサの値を待っています…");
+    setTimeout(checkSensor, 1500);
+  });
+
+  function checkSensor() {
+    const s = st.sensor;
+    if (s.stats.count === 0) {
+      $("sensorErr").innerHTML = "センサの値が届きません。" + (UI.isIOS() ? "ページを再読み込みして、もう一度ためしてください。" :
+        "Chrome の「︙ → 設定 → サイトの設定 → モーションセンサー」で許可されているか確認してください。パソコンにはセンサがありません。");
+      $("sensorErr").hidden = false;
+      setStatus("センサの値が届きません", "err");
+      $("btnSensor").disabled = false;
+      $("btnSensor").textContent = "もう一度ためす";
+      return;
+    }
+    if (!s.hasGyro()) {
+      $("sensorErr").textContent = "このスマホ（ブラウザ）では角速度（ジャイロ）が取れません。加速度だけでは学習・認識に使えないので、ペアの人のスマホで記録してください。";
+      $("sensorErr").hidden = false;
+    }
+    setStatus(`センサOK（${s.rate().toFixed(0)} Hz）`, "ok");
+    $("btnStart").disabled = false;
+    $("startHint").textContent = "押すと準備の時間が始まります。そのあいだにスマホをポケットに入れてください。";
+  }
+
+  function onSample(t, v, extra) {
+    st.chart.push(t, v.slice(0, 3));
+    if (st.rec && st.rec.active) recordSample(t, v, extra);
+  }
+
+  const f1 = (x) => (Number.isFinite(x) ? x.toFixed(1) : "-");
+  setInterval(() => {
+    const s = st.sensor;
+    if (!s.running || !s.stats.last) return;
+    const v = s.stats.last;
+    $("vax").textContent = f1(v[0]); $("vay").textContent = f1(v[1]); $("vaz").textContent = f1(v[2]);
+    $("van").textContent = f1(Math.hypot(v[0], v[1], v[2]));
+    $("vgx").textContent = f1(v[3]); $("vgy").textContent = f1(v[4]); $("vgz").textContent = f1(v[5]);
+    $("vhz").textContent = s.rate().toFixed(0);
+    const flags = [
+      ["加速度", true], ["角速度（ジャイロ）", s.hasGyro()],
+      ["方位（地磁気）", Number.isFinite(s.heading)], ["地磁気の生の値", !!s.mag],
+      ["画面ロック防止", UI.WakeLock.supported()],
+    ];
+    $("flags").innerHTML = flags.map(([n, ok]) => `<span class="flag ${ok ? "on" : "off"}">${ok ? "✓" : "✗"} ${esc(n)}</span>`).join("");
+    if (!st.rec || !st.rec.active) st.chart.draw();
+  }, 100);
+
+  // ======================= 3. 記録のしかた =======================
+  function setMode(m) {
+    st.mode = m;
+    $("tabGuide").classList.toggle("on", m === "guide");
+    $("tabFree").classList.toggle("on", m === "free");
+    $("paneGuide").hidden = m !== "guide";
+    $("paneFree").hidden = m !== "free";
+  }
+  $("tabGuide").addEventListener("click", () => setMode("guide"));
+  $("tabFree").addEventListener("click", () => setMode("free"));
+
+  function labelOptions(sel) {
+    return st.labels.map((l) => `<option value="${esc(l.id)}"${l.id === sel ? " selected" : ""}>${esc(l.emoji ? l.emoji + " " : "")}${esc(l.name)}</option>`).join("");
+  }
+
+  function renderProto() {
+    const box = $("proto");
+    box.innerHTML = "";
+    st.proto.steps.forEach((s, i) => {
+      const row = document.createElement("div");
+      row.className = "proto-row";
+      row.innerHTML = `<span class="num" style="background:${UI.labelColor(s.label)}">${i + 1}</span>` +
+        `<select>${labelOptions(s.label)}</select>` +
+        `<span class="sec"><input type="number" min="5" max="600" step="5" value="${s.sec}">秒</span>` +
+        `<button class="small" title="削除">✕</button>`;
+      row.querySelector("select").addEventListener("change", (e) => { s.label = e.target.value; saveProto(); renderProto(); });
+      row.querySelector("input").addEventListener("change", (e) => {
+        s.sec = Math.min(600, Math.max(5, Math.round(Number(e.target.value) || 30)));
+        saveProto();
+        renderProto();
+      });
+      row.querySelector("button").addEventListener("click", () => {
+        if (st.proto.steps.length <= 1) return;
+        st.proto.steps.splice(i, 1);
+        saveProto();
+        renderProto();
+      });
+      box.appendChild(row);
+    });
+    $("optPrep").value = st.proto.prep;
+    $("optGap").value = st.proto.gap;
+    $("optRounds").value = st.proto.rounds;
+    $("optSpeech").checked = st.proto.speech !== false;
+    const p = new UI.Protocol(st.proto.steps, st.proto);
+    const act = st.proto.steps.reduce((a, s) => a + s.sec, 0) * st.proto.rounds;
+    $("totalText").textContent = `合計 ${UI.fmtClock(p.total)}（動作 ${UI.fmtClock(act)}）。` +
+      `準備 → ${st.proto.steps.map((s) => nameOf(s.label)).join(" → ")}${st.proto.rounds > 1 ? ` を ${st.proto.rounds} 回` : ""} → 終わり`;
+  }
+  $("btnAddStep").addEventListener("click", () => {
+    const used = st.proto.steps.map((s) => s.label);
+    const next = st.labels.find((l) => !used.includes(l.id)) || st.labels[0];
+    st.proto.steps.push({ label: next.id, sec: 30 });
+    saveProto();
+    renderProto();
+  });
+  $("btnResetProto").addEventListener("click", () => { st.proto = JSON.parse(JSON.stringify(DEFAULT_PROTO)); saveProto(); renderProto(); });
+  for (const [id, key, lo, hi] of [["optPrep", "prep", 3, 60], ["optGap", "gap", 2, 30], ["optRounds", "rounds", 1, 5]]) {
+    $(id).addEventListener("change", () => {
+      st.proto[key] = Math.min(hi, Math.max(lo, Math.round(Number($(id).value) || lo)));
+      saveProto();
+      renderProto();
+    });
+  }
+  $("optSpeech").addEventListener("change", () => { st.proto.speech = $("optSpeech").checked; saveProto(); });
+
+  function renderFreeChoices() {
+    const box = $("freeChoices");
+    box.innerHTML = "";
+    if (!st.labels.some((l) => l.id === st.freeLabel)) st.freeLabel = st.labels[0].id;
+    for (const l of st.labels) {
+      const b = document.createElement("button");
+      b.className = "choice" + (l.id === st.freeLabel ? " on" : "");
+      b.style.color = UI.labelColor(l.id);
+      b.innerHTML = `<span class="emo">${esc(l.emoji || "🔹")}</span><span style="color:var(--ink)">${esc(l.name)}</span>`;
+      b.addEventListener("click", () => { st.freeLabel = l.id; renderFreeChoices(); });
+      box.appendChild(b);
+    }
+  }
+
+  // ======================= 記録 =======================
+  function buildProtocol() {
+    if (st.mode === "free") {
+      const prep = Math.min(60, Math.max(3, Number($("freePrep").value) || 10));
+      return new UI.Protocol([{ label: st.freeLabel, sec: Number($("freeDur").value) || 0 }], { prep: prep, gap: 0, end: 2, rounds: 1 });
+    }
+    return new UI.Protocol(st.proto.steps, st.proto);
+  }
+
+  $("btnStart").addEventListener("click", async () => {
+    if (!st.sensor.running) return;
+    UI.Sound.unlock();
+    UI.Sound.speech = st.mode === "free" ? $("optSpeech").checked : st.proto.speech !== false;
+    const subject = UI.safeName($("subject").value) || "noname";
+    $("subject").value = subject === "noname" ? "" : subject;
+    const protocol = buildProtocol();
+    const start = new Date();
+    st.rec = {
+      active: true, protocol: protocol, guide: new UI.Guide(protocol, st.labels),
+      t0: performance.now(), startDate: start, subject: subject, placement: $("placement").value,
+      device: UI.deviceName(), mode: st.mode, rows: [], gaps: 0, lastT: null, stoppedEarly: false,
+    };
+    $("overlay").hidden = false;
+    $("ovWarn").hidden = true;
+    const wl = await UI.WakeLock.on();
+    if (!wl) {
+      $("ovWarn").textContent = "画面の自動ロックを止められませんでした。記録が終わるまで、ときどき画面に触れるか、設定で自動ロックを「なし」にしてください。";
+      $("ovWarn").hidden = false;
+    }
+    if (st.sensor.isSim) st.sensor.activity = NONE;
+    st.timer = setInterval(tick, 100);
+    tick();
+  });
+
+  function recordSample(t, v, extra) {
+    const r = st.rec;
+    if (t < r.t0) return;
+    if (r.lastT !== null && t - r.lastT > 300) r.gaps++;      // 画面が消えた・アプリを切りかえたなど
+    r.lastT = t;
+    const sec = (t - r.t0) / 1000;
+    const lab = r.protocol.labelAt(sec);
+    const m = extra && extra.mag;
+    r.rows.push([t - r.t0, lab, v[0], v[1], v[2], v[3], v[4], v[5],
+      extra && Number.isFinite(extra.heading) ? extra.heading : NaN,
+      m ? m[0] : NaN, m ? m[1] : NaN, m ? m[2] : NaN]);
+  }
+
+  function tick() {
+    const r = st.rec;
+    if (!r || !r.active) return;
+    const sec = (performance.now() - r.t0) / 1000;
+    const p = r.guide.update(sec);
+    // にせのセンサ：指示どおりに（切り替えの途中から次の動作を始める）
+    if (st.sensor.isSim) {
+      let a = p.label;
+      if (p.kind === "prep" || p.kind === "gap") a = Number.isFinite(p.end) && sec > p.end - 1.5 ? p.next : NONE;
+      if (p.kind === "end") a = NONE;
+      st.sensor.activity = a;
+    }
+    const total = r.protocol.total;
+    $("ovClock").textContent = UI.fmtClock(sec) + (Number.isFinite(total) ? " / " + UI.fmtClock(total) : "");
+    let now, emoji, color, sub, next = "";
+    if (p.kind === "act") {
+      now = nameOf(p.label);
+      emoji = UI.labelEmoji(p.label, st.labels);
+      color = UI.labelColor(p.label);
+      sub = Number.isFinite(p.end) ? `あと ${Math.ceil(p.end - sec)} 秒` : `${Math.floor(sec - p.start)} 秒`;
+      const na = r.protocol.nextAct(sec);
+      next = na ? `次：${nameOf(na.label)}` : (Number.isFinite(p.end) ? "これで終わり" : "長押しで止める");
+    } else if (p.kind === "end") {
+      now = "終わり"; emoji = "✅"; color = "#138a52"; sub = "スマホを取り出してください";
+    } else {
+      now = p.kind === "prep" ? "準備" : "切り替え";
+      emoji = "⏳";
+      color = "#5d6470";
+      sub = `あと ${Math.max(0, Math.ceil(p.end - sec))} 秒`;
+      next = `次：${nameOf(p.next)}`;
+    }
+    $("ovNow").textContent = now;
+    $("ovNow").style.background = color;
+    $("ovEmoji").textContent = emoji;
+    $("ovSub").textContent = sub;
+    $("ovNext").textContent = next;
+    $("ovBar").style.width = Number.isFinite(total) ? `${Math.min(100, (100 * sec) / total).toFixed(1)}%` : "0%";
+    const n = r.rows.length;
+    const hz = n > 1 ? (1000 * (n - 1)) / Math.max(1, r.rows[n - 1][0] - r.rows[0][0]) : 0;
+    $("ovStats").textContent = `${n} サンプル ・ ${hz.toFixed(0)} Hz${r.gaps ? ` ・ 途切れ ${r.gaps} 回` : ""}`;
+    if (r.gaps && $("ovWarn").hidden) {
+      $("ovWarn").textContent = "記録が途切れました（画面が消えた・ほかのアプリに切りかえた？）。そのまま続けてかまいません。";
+      $("ovWarn").hidden = false;
+    }
+    if (sec >= total) finish(false);
+  }
+
+  UI.holdButton($("btnHold"), 2000, () => finish(true));
+
+  async function finish(early) {
+    const r = st.rec;
+    if (!r || !r.active) return;
+    r.active = false;
+    clearInterval(st.timer);
+    st.timer = null;
+    UI.WakeLock.off();
+    if (st.sensor.isSim) st.sensor.activity = NONE;
+    $("overlay").hidden = true;
+    if (early) {
+      // 止めるためにスマホを取り出した最後の3秒は「なし」にする
+      const tEnd = r.rows.length ? r.rows[r.rows.length - 1][0] : 0;
+      for (let i = r.rows.length - 1; i >= 0 && r.rows[i][0] >= tEnd - 3000; i--) r.rows[i][1] = NONE;
+      UI.Sound.beep(784, 150, 2);
+    }
+    if (r.rows.length < 10) {
+      setStatus("記録が短すぎるので保存しませんでした", "err");
+      return;
+    }
+    const rec = makeRecord(r);
+    await UI.Store.put(rec);
+    st.lastRec = rec;
+    showLast(rec);
+    await renderList();
+    setStatus(`保存しました：${rec.name}`, "ok");
+  }
+
+  // CSV を作る（1行 = センサの値の1回分）
+  function makeRecord(r) {
+    const session = `${r.subject}_${UI.stamp(r.startDate)}`;
+    const name = `phone_${session}.csv`;
+    const f = (x, d) => (Number.isFinite(x) ? x.toFixed(d) : "");
+    const head = `${session},${r.subject},${r.device},${r.placement}`;
+    const lines = ["session,subject,device,placement,t_ms,label,label_auto,ax,ay,az,gx,gy,gz,heading,mx,my,mz"];
+    const secs = {};
+    for (let i = 0; i < r.rows.length; i++) {
+      const q = r.rows[i];
+      lines.push(`${head},${q[0].toFixed(1)},${q[1]},${q[1]},${f(q[2], 4)},${f(q[3], 4)},${f(q[4], 4)},` +
+        `${f(q[5], 3)},${f(q[6], 3)},${f(q[7], 3)},${f(q[8], 1)},${f(q[9], 2)},${f(q[10], 2)},${f(q[11], 2)}`);
+      const dt = i + 1 < r.rows.length ? Math.min(200, r.rows[i + 1][0] - q[0]) : 0;
+      secs[q[1]] = (secs[q[1]] || 0) + dt / 1000;
+    }
+    const n = r.rows.length;
+    const dur = (r.rows[n - 1][0] - r.rows[0][0]) / 1000;
+    return {
+      id: session, name: name, created: r.startDate.toISOString(), subject: r.subject, placement: r.placement,
+      device: r.device, mode: r.mode, n: n, seconds: dur, rate: dur > 0 ? (n - 1) / dur : 0, gaps: r.gaps,
+      secs: secs, csv: lines.join("\n") + "\n",
+    };
+  }
+
+  function labelBar(secs) {
+    const ids = UI.sortLabelIds(Object.keys(secs).filter((k) => secs[k] > 0), st.labels);
+    const tot = ids.reduce((a, k) => a + secs[k], 0) || 1;
+    return ids.map((k) => `<i style="width:${(100 * secs[k]) / tot}%;background:${k === NONE ? "#c9ced6" : UI.labelColor(k)}" title="${esc(nameOf(k))}"></i>`).join("");
+  }
+  function labelSummary(secs) {
+    return UI.sortLabelIds(Object.keys(secs).filter((k) => k !== NONE && secs[k] > 0), st.labels)
+      .map((k) => `${esc(nameOf(k))} ${secs[k].toFixed(0)}秒`).join("・") || "ラベルなし";
+  }
+
+  function showLast(rec) {
+    $("lastCard").hidden = false;
+    $("lastInfo").innerHTML = `<div class="rec-item" style="border:none;padding:0"><div class="r-name">${esc(rec.name)}</div>` +
+      `<div class="r-meta">${rec.seconds.toFixed(0)}秒・${rec.n}サンプル（${rec.rate.toFixed(0)} Hz）${rec.gaps ? `・途切れ ${rec.gaps}回` : ""}<br>${labelSummary(rec.secs)}</div>` +
+      `<div class="r-labels">${labelBar(rec.secs)}</div></div>`;
+    $("lastCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  async function shareRecs(recs) {
+    const files = recs.map((r) => UI.makeFile(r.name, r.csv, "text/csv"));
+    const ok = await UI.shareFiles(files, "行動認識の記録");
+    if (!ok) {
+      // 共有できないブラウザでは、ダウンロードにする
+      recs.forEach((r, i) => setTimeout(() => UI.download(r.name, r.csv, "text/csv"), i * 400));
+      setStatus("このブラウザでは共有できないので、ダウンロードしました", "");
+    }
+  }
+  $("btnShareLast").addEventListener("click", () => st.lastRec && shareRecs([st.lastRec]));
+  $("btnDlLast").addEventListener("click", () => st.lastRec && UI.download(st.lastRec.name, st.lastRec.csv, "text/csv"));
+
+  async function renderList() {
+    const recs = await UI.Store.all();
+    $("recCount").textContent = String(recs.length);
+    $("btnShareAll").disabled = recs.length === 0;
+    const box = $("recList");
+    box.innerHTML = recs.length ? "" : '<span class="hint">まだありません</span>';
+    for (const rec of recs) {
+      const div = document.createElement("div");
+      div.className = "rec-item";
+      const d = new Date(rec.created);
+      div.innerHTML = `<div class="r-name">${esc(rec.name)}</div>` +
+        `<div class="r-meta">${d.toLocaleString("ja-JP")}・${rec.seconds.toFixed(0)}秒・${esc(UI.placementName(rec.placement))}<br>${labelSummary(rec.secs)}</div>` +
+        `<div class="r-labels">${labelBar(rec.secs)}</div>` +
+        `<div class="row"><button class="small" data-a="share">共有</button><button class="small" data-a="dl">ダウンロード</button><button class="small" data-a="del">削除</button></div>`;
+      div.querySelector('[data-a="share"]').addEventListener("click", () => shareRecs([rec]));
+      div.querySelector('[data-a="dl"]').addEventListener("click", () => UI.download(rec.name, rec.csv, "text/csv"));
+      div.querySelector('[data-a="del"]').addEventListener("click", async () => {
+        if (!confirm(`${rec.name} を削除しますか？（もとに戻せません）`)) return;
+        await UI.Store.del(rec.id);
+        if (st.lastRec && st.lastRec.id === rec.id) { st.lastRec = null; $("lastCard").hidden = true; }
+        renderList();
+      });
+      box.appendChild(div);
+    }
+  }
+  $("btnShareAll").addEventListener("click", async () => shareRecs(await UI.Store.all()));
+
+  // ======================= ラベルの設定 =======================
+  function renderLabelTable() {
+    const tb = $("labelTable").querySelector("tbody");
+    tb.innerHTML = "";
+    st.labels.forEach((l, i) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td><input type="text" value="${esc(l.name)}" data-k="name"></td>` +
+        `<td><input type="text" value="${esc(l.id)}" data-k="id" autocapitalize="off" spellcheck="false"></td>` +
+        `<td><input type="text" value="${esc(l.say)}" data-k="say"></td>` +
+        `<td><button class="small" title="削除">✕</button></td>`;
+      for (const inp of tr.querySelectorAll("input")) {
+        inp.addEventListener("change", () => {
+          const k = inp.dataset.k;
+          let v = inp.value.trim();
+          if (k === "id") {
+            v = v.replace(/[^A-Za-z0-9_-]+/g, "").toLowerCase();
+            if (!v || v === NONE || st.labels.some((x, j) => j !== i && x.id === v)) { inp.value = l.id; return; }
+            const old = l.id;
+            st.proto.steps.forEach((s) => { if (s.label === old) s.label = v; });
+            if (st.freeLabel === old) st.freeLabel = v;
+          }
+          if (k === "name" && !v) { inp.value = l.name; return; }
+          l[k] = v;
+          inp.value = v;
+          UI.saveLabels(st.labels);
+          saveProto();
+          refreshLabels();
+        });
+      }
+      tr.querySelector("button").addEventListener("click", () => {
+        if (st.labels.length <= 1) return;
+        const id = st.labels[i].id;
+        st.labels.splice(i, 1);
+        st.proto.steps = st.proto.steps.filter((s) => s.label !== id);
+        if (!st.proto.steps.length) st.proto.steps = [{ label: st.labels[0].id, sec: 30 }];
+        UI.saveLabels(st.labels);
+        saveProto();
+        refreshLabels();
+      });
+      tb.appendChild(tr);
+    });
+  }
+  function refreshLabels() {
+    st.labels.forEach((l, i) => { l.key = String(i + 1); });
+    renderLabelTable();
+    renderProto();
+    renderFreeChoices();
+  }
+  $("btnAddLabel").addEventListener("click", () => {
+    let n = 1;
+    while (st.labels.some((l) => l.id === `label${n}`)) n++;
+    st.labels.push({ key: "", id: `label${n}`, name: `動作${n}`, emoji: "", say: "", now: "" });
+    UI.saveLabels(st.labels);
+    refreshLabels();
+  });
+  $("btnResetLabels").addEventListener("click", () => {
+    if (!confirm("ラベルの設定を初期設定に戻しますか？")) return;
+    st.labels = UI.cloneLabels(UI.DEFAULT_LABELS);
+    UI.saveLabels(st.labels);
+    st.proto = JSON.parse(JSON.stringify(DEFAULT_PROTO));
+    saveProto();
+    refreshLabels();
+  });
+
+  // ======================= はじめに =======================
+  refreshLabels();
+  setMode("guide");
+  renderList();
+  // 記録中にページを離れようとしたら確認する
+  window.addEventListener("beforeunload", (e) => { if (st.rec && st.rec.active) { e.preventDefault(); e.returnValue = ""; } });
+  // 描画（記録中のグラフは描かない＝電池の節約）
+  window.__collect = { st, finish, makeRecord };   // デバッグ用
+})();
+</script>
+</body>
+</html>

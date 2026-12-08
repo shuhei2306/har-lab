@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スマホのセンサで行動認識をつくろう｜第11回</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+  .wrap { max-width: 980px; margin: 0 auto; padding: 24px 18px 48px; }
+  .hero h1 { font-size: 26px; margin: 4px 0 6px; }
+  .hero p { margin: 0; color: var(--muted); }
+  .steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 22px 0; }
+  @media (max-width: 720px) { .steps { grid-template-columns: minmax(0, 1fr); } }
+  .stepcard { display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: inherit; }
+  a.stepcard:hover { border-color: var(--primary); }
+  .stepcard h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; color: var(--ink); margin: 0; }
+  .stepcard .dev { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--muted); background: #eef0f3; border-radius: 999px; padding: 2px 10px; }
+  .stepcard p { margin: 0; font-size: 14px; color: var(--muted); }
+  .stepcard .go { margin-top: auto; font-weight: 700; color: var(--primary); font-size: 14px; }
+  .qr { display: flex; gap: 12px; align-items: center; margin-top: 4px; }
+  .qr svg { width: 132px; height: 132px; flex: none; background: #fff; border-radius: 8px; }
+  .qr .url { font-size: 12px; color: var(--muted); word-break: break-all; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  @media (max-width: 720px) { .qr { display: none; } }   /* スマホで開いたときは QR コードは要らない */
+  table.keys { border-collapse: collapse; font-size: 14px; margin: 6px 0; }
+  table.keys td, table.keys th { border-bottom: 1px solid var(--line); padding: 5px 12px 5px 0; text-align: left; }
+  table.keys th { white-space: nowrap; }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 720px) { .two { grid-template-columns: minmax(0, 1fr); } }
+  ul { padding-left: 1.2em; margin: 6px 0; }
+  li { margin: 3px 0; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <p>文化情報デザイン演習 第11回</p>
+    <h1>スマホのセンサで行動認識をつくろう</h1>
+    <p>スマホをポケットに入れて「立つ・座る・歩く・走る」をしながら、加速度と角速度（ジャイロ）を記録します。
+      ラベルを確かめ、前処理・特徴量・機械学習でモデルをつくり、スマホでリアルタイムに認識します。</p>
+  </div>
+  <div class="warn" id="protoWarn" style="margin-top:14px" hidden></div>
+
+  <div class="steps">
+    <a class="card stepcard" href="collect.html">
+      <h2><span class="step">1</span>データ収集<span class="dev">📱 スマホ</span></h2>
+      <p>スマホをポケットに入れ、音声の指示どおりに動きます（準備 → 立つ → 座る → 歩く → 走る、各30秒で約2分30秒）。ラベルは指示に合わせて自動で付きます。終わったら CSV をパソコンに送ります。</p>
+      <div class="qr" id="qrCollect"></div>
+      <span class="go">collect.html を開く →</span>
+    </a>
+    <a class="card stepcard" href="annotate.html">
+      <h2><span class="step">2</span>ラベルの確認・修正<span class="dev">💻 パソコン</span></h2>
+      <p>CSV を開き、加速度・角速度の波形を見ながら、ラベルが実際の動きと合っているかを確認して、ずれているところを直します。</p>
+      <span class="go">annotate.html を開く →</span>
+    </a>
+    <div class="card stepcard">
+      <h2><span class="step">3</span>前処理・学習・評価<span class="dev">💻 Colab</span></h2>
+      <p>ノートブックを Google Colab で開き、CSV をアップロードして上から実行します。最後に <code>model.json</code> を書き出して、スマホに送ります。</p>
+      <div class="row">
+        <a class="btn" id="colabLink" href="#" target="_blank" rel="noopener" hidden>Colab で開く</a>
+        <a class="btn" href="phone_activity_training.ipynb" download>ノートブックをダウンロード</a>
+      </div>
+      <span class="hint" style="margin:0">ダウンロードした場合は、Colab の「ファイル → ノートブックをアップロード」で開きます。</span>
+    </div>
+    <a class="card stepcard" href="recognize.html">
+      <h2><span class="step">4</span>リアルタイム認識<span class="dev">📱 スマホ</span></h2>
+      <p><code>model.json</code> を読み込み、いまの動作をリアルタイムに認識します。読み上げをオンにすれば、ポケットの中でも結果が分かります。「答え合わせ」で正解率も測れます。</p>
+      <div class="qr" id="qrRecognize"></div>
+      <span class="go">recognize.html を開く →</span>
+    </a>
+  </div>
+
+  <div class="two">
+    <section class="card">
+      <h2>認識する動作（初期設定）</h2>
+      <table class="keys">
+        <tr><th>動作</th><th>ラベル名</th><th>ひとこと</th></tr>
+        <tr><td>🧍 立つ</td><td><code>stand</code></td><td>立ったまま、じっとする</td></tr>
+        <tr><td>🪑 座る</td><td><code>sit</code></td><td>いすに座る</td></tr>
+        <tr><td>🚶 歩く</td><td><code>walk</code></td><td>ふつうに歩く</td></tr>
+        <tr><td>🏃 走る</td><td><code>run</code></td><td>教室では、その場でかけ足</td></tr>
+        <tr><td>…</td><td><code>none</code></td><td>準備・切り替えの時間（学習に使わない）</td></tr>
+      </table>
+      <p class="hint">collect.html の「動作（ラベル）の設定」で、動作を増やしたり変えたりできます（例：階段を上る）。</p>
+    </section>
+
+    <section class="card">
+      <h2>はじめに確認</h2>
+      <ul>
+        <li><b>ブラウザ</b>：iPhone は Safari、Android は Chrome がおすすめ。先生が案内する <b>https://〜</b> の URL（または QR コード）から開きます。</li>
+        <li><b>センサの許可</b>：iPhone は「センサを有効にする」を押すと、「動作と方向」へのアクセスを聞かれるので「許可」。</li>
+        <li><b>音</b>：音声の指示が聞こえるように、音量を上げる（iPhone はマナーモードを解除）。</li>
+        <li><b>画面</b>：記録中は画面が消えないようにしています。消えてしまう機種は、設定で自動ロックを「なし」に。</li>
+        <li><b>スマホの場所</b>：ズボンの前ポケットがおすすめ。<b>毎回同じ場所・同じ向き</b>に。ポケットがなければ、手に持つ・上着のポケットなどでもOK（認識できる動作がどう変わるか、比べてみよう）。</li>
+        <li><b>安全</b>：歩く・走るときは、まわりの人や机にぶつからないように。走るのは「その場でかけ足」でかまいません。</li>
+      </ul>
+    </section>
+  </div>
+
+  <div class="two" style="margin-top:14px">
+    <section class="card">
+      <h2>ファイルの移し方</h2>
+      <ul>
+        <li><b>スマホ → パソコン（CSV）</b>：collect.html の「共有」から
+          <b>AirDrop</b>（iPhone → Mac）・<b>Google ドライブ</b>・<b>LINE の Keep メモ</b>・<b>メール</b>など。「ファイルに保存」してから送ってもOK。</li>
+        <li><b>パソコン → スマホ（model.json）</b>：同じように AirDrop・Google ドライブ・LINE などで送り、recognize.html の「model.json を選ぶ」で選びます。
+          iPhone は「ファイル」アプリに保存してから選ぶと確実です。</li>
+        <li>CSV に入るのはセンサの値と時刻だけで、位置情報（GPS）・写真・音声は入りません。名前（ID）はファイル名に入るので、学籍番号の一部やニックネームを使いましょう。</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>うまくいかないとき</h2>
+      <ul>
+        <li><b>「https で開いてください」</b>：http の URL やファイルを直接開くと、センサは使えません。先生の URL から開き直す。</li>
+        <li><b>センサの許可を「許可しない」にしてしまった（iPhone）</b>：ページを再読み込みしてもう一度。だめなら Safari のタブを閉じて開き直す。</li>
+        <li><b>「センサの値が届きません」（Android）</b>：Chrome の「︙ → 設定 → サイトの設定 → モーションセンサー」を許可。</li>
+        <li><b>音声が聞こえない</b>：音量・マナーモードを確認。音声がなくても、画面の表示と「ピッ」という音で進みます。</li>
+        <li><b>記録が途切れた</b>：画面が消えた・ほかのアプリに切りかえた。もう一度記録するか、annotate.html で途切れた前後を「なし」にする。</li>
+        <li><b>認識が「？」ばかり</b>：しきい値を下げる、平滑化を長くする、記録したときと同じ場所・向きにスマホを入れる。</li>
+      </ul>
+    </section>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<script>
+(() => {
+  "use strict";
+  const here = location.href.replace(/[#?].*$/, "").replace(/[^/]*$/, "");
+  const isWeb = /^https?:$/.test(location.protocol);
+  if (location.protocol === "file:") {
+    const w = document.getElementById("protoWarn");
+    w.innerHTML = "このページはファイルとして開かれています。スマホのセンサを使うには、このフォルダを <b>GitHub Pages などの https のサイト</b>で公開して、その URL から開いてください（パソコンでの annotate.html は、このままでも使えます）。";
+    w.hidden = false;
+  } else if (location.protocol === "http:" && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+    const w = document.getElementById("protoWarn");
+    w.innerHTML = "http で開かれています。スマホのセンサは <b>https</b> でないと使えません。https の URL から開き直してください。";
+    w.hidden = false;
+  }
+  // スマホで開いてもらうための QR コード（パソコンの画面に出す）
+  function qr(id, page) {
+    const box = document.getElementById(id);
+    if (!isWeb) return;
+    const url = here + page;
+    let svg = "";
+    try {
+      if (window.qrcode) {
+        const q = window.qrcode(0, "M");
+        q.addData(url);
+        q.make();
+        svg = q.createSvgTag(4, 8);
+      }
+    } catch (e) { svg = ""; }
+    box.innerHTML = `${svg}<span class="url">${url.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>`;
+  }
+  qr("qrCollect", "collect.html");
+  qr("qrRecognize", "recognize.html");
+  // GitHub Pages で公開しているときは、Colab で直接開くリンクを作る
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
+  if (m) {
+    const parts = location.pathname.split("/").filter(Boolean);
+    const repo = parts.shift();
+    if (parts.length && /\.html?$/i.test(parts[parts.length - 1])) parts.pop();
+    const dir = parts.length ? parts.join("/") + "/" : "";
+    if (repo) {
+      const a = document.getElementById("colabLink");
+      a.href = `https://colab.research.google.com/github/${m[1]}/${repo}/blob/main/${dir}phone_activity_training.ipynb`;
+      a.hidden = false;
+    }
+  }
+})();
+</script>
+</body>
+</html>
